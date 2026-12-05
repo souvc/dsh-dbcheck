@@ -1,0 +1,5 @@
+# dsh-dbcheck bundle：Host 半片注册 /dbcheck/api/* 路由并注册 dbcheck_inspect 工具，
+# dsh.client 声明让 Web 应用加载 ./client 浏览器半片（侧边栏入口 + 巡检面板）。
+- insert:
+    - id: dbcheck
+      name: 'dsh-dbcheck'

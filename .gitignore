@@ -1,0 +1,19 @@
+# 依赖
+node_modules/
+
+# 预览与构建中间产物（npm run preview 可重新生成）
+.preview/
+*.tmp
+*.bak
+*.db
+
+# 本机工作数据，保留但不入库
+.workbuddy/
+state.json
+
+# 日志、本地配置与系统文件
+*.log
+.env
+.env.local
+.DS_Store
+Thumbs.db

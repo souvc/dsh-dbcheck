@@ -53,7 +53,7 @@ const runSummary = {
 }
 
 const meta = {
-  version: '0.2.0',
+  version: '0.2.1',
   dataDir: '~/.dsh/dsh-dbcheck',
   stateSize: 40960,
   types: ENGINES.map((engine) => ({ key: engine.key, label: engine.label, defaultPort: engine.defaultPort })),
@@ -354,6 +354,7 @@ const changelogHtml = renderToStaticMarkup(React.createElement(SettingsView, {
   meta,
   changelog: {
     versions: [
+      { version: 'v0.2.1', date: '', body: '优化部分文字描述，读起来更顺。' },
       { version: 'v0.2.0', date: '', body: '新增「设置」入口，点左下角齿轮就能用。\n- 新增「关于我们」：一眼看清项目是什么、支持多少数据库和规则、开源协议，以及联系二维码，有问题扫码直接找作者。\n- 新增「更新历史」：以后每个版本改了什么，都能在插件里直接翻看，不用跑去 GitHub。\n- 安装地址改为 #v0.2.0，升级只需再装一次新版本号，不用先卸载。' },
       { version: 'v0.1.0', date: '', body: '首个可安装版本。\n- 23 种数据库、10 套采集器、157 条只读规则\n- 健康评分、五维模型、风险清单与修复 SQL\n- 四种导出：Markdown / HTML / Word / PDF\n- 五套可交付报告风格\n- 规则库六列表格、逐列筛选；报告模板一键切换整套\n- 数据源管理、历史对比、定时巡检\n- 支持从 GitHub 仓库直接安装，无需编译源码' },
     ],

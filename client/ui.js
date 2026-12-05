@@ -2526,7 +2526,7 @@
         { className: 'db-about-block' },
         h('h3', null, '开源与仓库'),
         h('p', { className: 'db-about-link' }, 'GitHub：souvc/dsh-dbcheck · 开源协议 MIT'),
-        h('p', { className: 'db-about-note' }, '设计参考开源项目 DBCheck，界面按 DSH 宿主主题重写。'),
+        h('p', { className: 'db-about-note' }, '围绕「连库 → 采集 → 规则判定 → 评分 → 报告」设计，界面跟随 DSH 宿主主题。'),
       )
 
       const contact = h(

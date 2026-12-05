@@ -2,7 +2,7 @@
 
 ## 1. 定位
 
-把开源项目 DBCheck 的「连库 → 采集 → 规则判定 → 评分 → 报告」链路，重做成 DeepSeek Harness 插件：
+把「连库 → 采集 → 规则判定 → 评分 → 报告」这条链路，做成 DeepSeek Harness 插件：
 
 - **Host 半片**（Node）负责真连库、跑 SQL、算分、存历史、出报告。
 - **浏览器半片**（React）负责展示与交互，不接触连接密码。
@@ -190,7 +190,7 @@ trigger 'manual' | 'schedule'   scheduleId string | null
 视觉实现：
 
 - 颜色全部走宿主 token（`--dsw-alias-bg-layer-1`、`label-primary`、`brand-primary`、`state-*-primary` 等），每个 `var()` 都带 fallback，脱离 DSH 也能单独预览。
-- 强调色由 brand-primary 与固定青绿 `#12a3a0` 混出，保留原项目气质又不抢宿主的主题。
+- 强调色由 brand-primary 与固定青绿 `#12a3a0` 混出，有辨识度又不抢宿主的主题。
 - 响应式三档：1180px 收成两列、900px 单列、640px 收紧间距；`prefers-reduced-motion` 下关闭动效。
 - 无第三方 UI 库，图标是 24 网格描边 path，体积可控（client.js 约 190KB）。
 

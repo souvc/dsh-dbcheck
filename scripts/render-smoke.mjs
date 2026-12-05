@@ -43,7 +43,7 @@ const demoRunSummary = {
 }
 
 const meta = {
-  version: '0.2.0',
+  version: '0.2.1',
   dataDir: '/tmp/dbcheck',
   stateSize: 0,
   types: ENGINES.map((engine) => ({ key: engine.key, label: engine.label, defaultPort: engine.defaultPort })),
@@ -142,6 +142,7 @@ const routes = {
   [`GET api/report/${demoResult.id}.html`]: () => '<!doctype html><html><body><h1>数据库巡检报告</h1></body></html>',
   'GET api/changelog': () => ({
     versions: [
+      { version: 'v0.2.1', date: '', body: '优化部分文字描述，读起来更顺。' },
       { version: 'v0.2.0', date: '', body: '新增「设置」入口，点左下角齿轮就能用。\n- 新增「关于我们」与「更新历史」' },
       { version: 'v0.1.0', date: '', body: '首个可安装版本。\n- 23 种数据库、157 条只读规则\n- 四种导出与五套交付模板' },
     ],
@@ -465,7 +466,7 @@ check(Boolean(container.querySelector('.db-about-qr')), '关于页有联系二�
 await click([...container.querySelectorAll('.db-settings-tab')].find((item) => item.textContent.includes('更新历史')))
 await wait(120)
 check(container.querySelectorAll('.db-change-item').length >= 1, '更新历史渲染版本卡片')
-check(container.textContent.includes('v0.2.0'), '更新历史显示版本号')
+check(container.textContent.includes('v0.2.1'), '更新历史显示版本号')
 
 await click(container.querySelectorAll('.db-rail-item')[0])
 check(Boolean(container.querySelector('.db-score-card')), '回到总览')

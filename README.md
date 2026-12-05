@@ -2,10 +2,10 @@
 
 DeepSeek Harness 插件版数据库巡检：在 DSH 侧栏点开，连上数据库跑一遍**只读**巡检，几十秒拿到健康评分、五维得分、风险清单和可复制的修复 SQL。报告可导出 Markdown / HTML / Word / PDF，模板能自己改，规则能自己维护，也能按计划自动巡检。
 
-设计参考开源项目 DBCheck：问题对象（风险项 / 等级 / 现象 / 优先级 / 修复 SQL）、五维模型、健康分与等级、向导式新建巡检、历史对比都保留了；界面按 DSH 的宿主主题 token 重写，强调色沿用原项目的青绿。
+围绕「连库 → 采集 → 规则判定 → 评分 → 报告」这条链路设计：问题对象（风险项 / 等级 / 现象 / 优先级 / 修复 SQL）、五维模型、健康分与等级、向导式新建巡检、历史对比都在里面；界面按 DSH 的宿主主题 token 重写。
 
 ```powershell
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.0
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.1
 ```
 
 Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页面即可。
@@ -125,7 +125,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 
 ```powershell
 # 锁版本（推荐）
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.0
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.1
 
 # 或跟随 main 最新提交
 dsh plugin add github:souvc/dsh-dbcheck#main
@@ -162,7 +162,7 @@ plugin_manager install_bundle target="你克隆下来的目录/dsh-dbcheck"
 再 `add` 一次新 tag 即可，**不用先卸载**（原地替换，profile 里的依赖规格会一起改掉）：
 
 ```powershell
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.0
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.1
 ```
 
 每个版本的改动见 [CHANGELOG.md](CHANGELOG.md) 与 [Tags](https://github.com/souvc/dsh-dbcheck/tags)。装完刷新页面（`Ctrl+R`），不用重启 DSH；想退回旧版就再 `add` 一次旧 tag。
@@ -250,7 +250,7 @@ plugin_manager remove_bundle target="dsh-dbcheck"
 
 ## 图标
 
-数据库图标在 `client/icons.js` 内联生成，构建时注入 `client.js`，不请求网络、不依赖 `dbxio` 等外部图标站。每个类型对应一组品牌色 + 两字缩写，统一画成「圆角方块 + 数据库圆柱 + 缩写」，在浅色/深色主题下都能保持对比度。新增类型时在 `ICON_META` 补一行颜色与缩写即可。
+数据库图标在 `client/icons.js` 内联生成，构建时注入 `client.js`，不请求网络、不依赖外部图标资源。每个类型对应一组品牌色 + 两字缩写，统一画成「圆角方块 + 数据库圆柱 + 缩写」，在浅色/深色主题下都能保持对比度。新增类型时在 `ICON_META` 补一行颜色与缩写即可。
 
 ## 评分口径
 

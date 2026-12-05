@@ -107,7 +107,7 @@ console.log('基础接口')
 
   ok(changelog.status === 200, 'GET /api/changelog 200')
   ok(changelog.body.versions.length >= 1, `更新历史 ${changelog.body.versions.length} 个版本`)
-  ok(changelog.body.versions[0].version === 'v0.2.0', '最新版本 v0.2.0')
+  ok(changelog.body.versions[0].version === 'v0.2.1', '最新版本 v0.2.1')
   ok(changelog.body.versions[0].body.includes('-'), '版本正文保留列表')
 
   const rules = await call('/api/rules?type=mysql')

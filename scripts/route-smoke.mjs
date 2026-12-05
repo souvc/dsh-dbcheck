@@ -103,6 +103,13 @@ console.log('基础接口')
   ok(meta.body.drivers.mysql && meta.body.drivers.pg, 'MySQL / PostgreSQL 驱动就绪')
   ok(meta.body.families.length === 10, `${meta.body.families.length} 个规则库分组`)
 
+  const changelog = await call('/api/changelog')
+
+  ok(changelog.status === 200, 'GET /api/changelog 200')
+  ok(changelog.body.versions.length >= 1, `更新历史 ${changelog.body.versions.length} 个版本`)
+  ok(changelog.body.versions[0].version === 'v0.1.0', '首个版本 v0.1.0')
+  ok(changelog.body.versions[0].body.includes('-'), '版本正文保留列表')
+
   const rules = await call('/api/rules?type=mysql')
 
   ok(rules.body.rules.length >= 30, `MySQL 规则 ${rules.body.rules.length} 条`)

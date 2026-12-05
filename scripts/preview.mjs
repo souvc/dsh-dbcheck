@@ -147,7 +147,7 @@ dom.window.__ModuleLoader__ = { load: (module) => { loaded = module } }
 dom.window.eval(await readFile(join(root, 'client.js'), 'utf8'))
 
 const client = loaded.factory((id) => (id === 'react' ? React : undefined))
-const { Panel, Findings, Facts, Sources, Drawer, RulesView, TemplatesView, ScheduleView, JobDialog, SourceDialog } = client.__components
+const { Panel, Findings, Facts, Sources, Drawer, RulesView, TemplatesView, ScheduleView, JobDialog, SourceDialog, SettingsView } = client.__components
 const CSS = client.__css
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -340,6 +340,31 @@ const templatesHtml = renderToStaticMarkup(React.createElement(TemplatesView, {
 
 const templatesFile = write('templates', '数据库巡检 · 报告模板', partial(templatesHtml))
 
+const settingsHtml = renderToStaticMarkup(React.createElement(SettingsView, {
+  meta,
+  changelog: { versions: [], loading: false },
+  tab: 'about',
+  onTab: () => {},
+  onLoadChangelog: () => {},
+})).replace(/src="[^"]*api\/qr"/g, `src="file:///${join(root, 'docs', 'images', 'wechat-qr.png').replace(/\\/g, '/')}"`)
+
+const settingsFile = write('settings', '数据库巡检 · 设置', partial(settingsHtml))
+
+const changelogHtml = renderToStaticMarkup(React.createElement(SettingsView, {
+  meta,
+  changelog: {
+    versions: [
+      { version: 'v0.1.0', date: '', body: '首个可安装版本。\n- 23 种数据库、10 套采集器、157 条只读规则\n- 健康评分、五维模型、风险清单与修复 SQL\n- 四种导出：Markdown / HTML / Word / PDF\n- 五套可交付报告风格\n- 规则库六列表格、逐列筛选；报告模板一键切换整套\n- 数据源管理、历史对比、定时巡检\n- 支持从 GitHub 仓库直接安装，无需编译源码' },
+    ],
+    loading: false,
+  },
+  tab: 'changelog',
+  onTab: () => {},
+  onLoadChangelog: () => {},
+}))
+
+const changelogFile = write('changelog', '数据库巡检 · 更新历史', partial(changelogHtml))
+
 const reportFile = join(outDir, 'report.html')
 writeFileSync(reportFile, reportHtml(result, PRESET_MAP.executive.templates.html), 'utf8')
 
@@ -381,7 +406,7 @@ const dialogFile = write('source-dialog', '数据库巡检 · 新增数据源', 
 
 reactRoot.unmount()
 
-const files = [overviewFile, findingsFile, sourcesFile, drawerFile, darkFile, rulesFile, factsFile, scheduleFile, templatesFile, reportFile, jobFile, dialogFile]
+const files = [overviewFile, findingsFile, sourcesFile, drawerFile, darkFile, rulesFile, factsFile, scheduleFile, templatesFile, reportFile, jobFile, dialogFile, settingsFile, changelogFile]
 
 console.log(`预览页已生成：\n${files.map((file) => `  ${file}`).join('\n')}`)
 
@@ -414,6 +439,8 @@ const shots = [
   [reportFile, 'report.png', '1440,1200'],
   [jobFile, 'job.png', '1440,1000'],
   [dialogFile, 'source-dialog.png', '1440,1000'],
+  [settingsFile, 'settings.png', '1440,1100'],
+  [changelogFile, 'changelog.png', '1440,1000'],
 ]
 
 for (const [file, name, size] of shots) {

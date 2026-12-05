@@ -365,6 +365,9 @@
         bolt: 'M13 2.5L4.5 14H10l-1 7.5L19.5 10H14z',
         sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5V9M8 14.5V19',
         filter: 'M4 6h16M7 12h10M10 18h4',
+        gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+        info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+        book: 'M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22zM4 19.5A2.5 2.5 0 0 1 6.5 17H20',
         dot: 'M12 12h.01',
       }
 
@@ -2420,6 +2423,134 @@
       )
     }
 
+    /**
+     * 更新历史时间线
+     * @param {{versions: Array<object>, loading: boolean}} props 参数
+     * @returns {object} 组件
+     */
+    function ChangelogTimeline(props) {
+      if (props.loading) {
+        return h('div', { className: 'db-empty' }, h('span', { className: 'db-spin' }), '正在读取更新历史…')
+      }
+
+      if (!props.versions.length) {
+        return h(Empty, { icon: 'book', title: '还没有更新记录', desc: '插件包里没带上 CHANGELOG.md，可从 GitHub 仓库查看版本历史。' })
+      }
+
+      return h(
+        'div',
+        { className: 'db-change-list' },
+        props.versions.map((version, index) => h(
+          'section',
+          { className: 'db-change-item', key: version.version },
+          h(
+            'header',
+            { className: 'db-change-head' },
+            h('span', { className: 'db-change-ver' }, version.version),
+            version.date ? h('span', { className: 'db-change-date' }, version.date) : null,
+            index === 0 ? h(Tag, { tone: 'ok' }, '当前版本') : null,
+          ),
+          h(
+            'div',
+            { className: 'db-change-body' },
+            version.body.split('\n').filter((line) => line.trim()).map((line, lineIndex) => {
+              const text = line.replace(/^[-*]\s*/, '').replace(/\*\*/g, '')
+
+              return h('p', { key: lineIndex, className: /^[-*]\s/.test(line) ? 'db-change-line is-bullet' : 'db-change-line' }, text)
+            }),
+          ),
+        )),
+      )
+    }
+
+    /**
+     * 关于我们 + 更新历史
+     * @param {{meta: object, changelog: object, tab: string, onTab: Function, onLoadChangelog: Function}} props 参数
+     * @returns {object} 组件
+     */
+    function SettingsView(props) {
+      const meta = props.meta ?? {}
+      const tab = props.tab ?? 'about'
+      const stats = [
+        ['支持数据库', `${meta.typeCount ?? 23} 种`],
+        ['内置规则', `${meta.totalRules ?? 157} 条`],
+        ['规则库', `${meta.families?.length ?? 10} 套`],
+        ['报告风格', '5 套'],
+      ]
+
+      const tabs = h(
+        'div',
+        { className: 'db-tpl-tabs db-settings-tabs' },
+        h(
+          'button',
+          { type: 'button', className: `db-settings-tab ${tab === 'about' ? 'is-active' : ''}`, onClick: () => props.onTab('about') },
+          h(Icon, { name: 'info', size: 14 }),
+          '关于我们',
+        ),
+        h(
+          'button',
+          { type: 'button', className: `db-settings-tab ${tab === 'changelog' ? 'is-active' : ''}`, onClick: () => { props.onTab('changelog'); if (tab !== 'changelog') props.onLoadChangelog() } },
+          h(Icon, { name: 'book', size: 14 }),
+          '更新历史',
+        ),
+      )
+
+      const hero = h(
+        'section',
+        { className: 'db-about-hero' },
+        h('div', { className: 'db-about-logo' }, h(Icon, { name: 'database', size: 32 })),
+        h(
+          'div',
+          null,
+          h('h2', null, 'dsh-dbcheck · 数据库巡检'),
+          h('p', null, 'DeepSeek Harness 插件版数据库巡检。连上数据库跑一遍只读巡检，几十秒拿到健康评分、风险清单和可复制的修复 SQL，报告可导出交付。'),
+          h('div', { className: 'db-about-ver' }, `版本 v${meta.version ?? '0.1.0'}`, h(Tag, { tone: 'info' }, 'MIT 协议')),
+        ),
+      )
+
+      const statRow = h(
+        'section',
+        { className: 'db-about-stats' },
+        stats.map(([label, value]) => h('div', { className: 'db-about-stat', key: label }, h('b', null, value), h('span', null, label))),
+      )
+
+      const intro = h(
+        'section',
+        { className: 'db-about-block' },
+        h('h3', null, '它能做什么'),
+        h('p', null, '只读巡检 23 种数据库，157 条规则覆盖连接、慢查询、锁、复制、容量、权限与备份；健康评分 + 五维得分 + 风险清单 + 修复 SQL。四种导出、五套交付模板，规则可维护、支持定时巡检。'),
+      )
+
+      const repo = h(
+        'section',
+        { className: 'db-about-block' },
+        h('h3', null, '开源与仓库'),
+        h('p', { className: 'db-about-link' }, 'GitHub：souvc/dsh-dbcheck · 开源协议 MIT'),
+        h('p', { className: 'db-about-note' }, '设计参考开源项目 DBCheck，界面按 DSH 宿主主题重写。'),
+      )
+
+      const contact = h(
+        'section',
+        { className: 'db-about-contact' },
+        h(
+          'div',
+          null,
+          h('h3', null, '联系我们'),
+          h('p', null, '有需求、想法，或者用的时候碰到问题，都欢迎直接找我。'),
+        ),
+        h('img', { className: 'db-about-qr', src: `${API_BASE}api/qr`, alt: '微信二维码' }),
+      )
+
+      const about = h('div', { className: 'db-about' }, hero, statRow, intro, repo, contact)
+
+      return h(
+        'div',
+        { className: 'db-settings' },
+        tabs,
+        tab === 'about' ? about : h(ChangelogTimeline, { versions: props.changelog?.versions ?? [], loading: props.changelog?.loading ?? false }),
+      )
+    }
+
     /* ================= 主面板 ================= */
 
     function Panel() {
@@ -2444,6 +2575,8 @@
       const [ruleState, setRuleState] = useState({ type: 'mysql', product: 'mysql', rules: [], stats: null, loading: false, saving: false })
       const [templateState, setTemplateState] = useState({ format: 'markdown', templates: [], variables: [], presets: [], preset: 'classic', loading: false, saving: false })
       const [scheduleState, setScheduleState] = useState({ schedules: [], loading: false, saving: false })
+      const [changelog, setChangelog] = useState({ versions: [], loading: false })
+      const [settingsTab, setSettingsTab] = useState('about')
       const [scheduleEditing, setScheduleEditing] = useState(null)
       const [scheduleDialog, setScheduleDialog] = useState(false)
       const [, setClock] = useState(Date.now())
@@ -2614,6 +2747,22 @@
           setScheduleState((current) => ({ ...current, schedules: body.schedules ?? [], loading: false }))
         } catch (cause) {
           setScheduleState((current) => ({ ...current, loading: false }))
+          showToast(cause.message, 'bad')
+        }
+      }, [showToast])
+
+      /**
+       * 读取更新历史
+       */
+      const loadChangelog = useCallback(async () => {
+        setChangelog((current) => ({ ...current, loading: true }))
+
+        try {
+          const body = await api('api/changelog')
+
+          setChangelog({ versions: body.versions ?? [], loading: false })
+        } catch (cause) {
+          setChangelog((current) => ({ ...current, loading: false }))
           showToast(cause.message, 'bad')
         }
       }, [showToast])
@@ -3265,7 +3414,25 @@
               h('span', null, label),
               countsForRail[key] !== null ? h('i', null, countsForRail[key]) : null,
             )),
-            h('div', { className: 'db-rail-foot' }, h('span', null, `v${meta?.version ?? '0.1.0'}`), h('span', null, '只读')),
+            h(
+              'div',
+              { className: 'db-rail-foot' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: `db-rail-setting ${view === 'settings' ? 'is-active' : ''}`,
+                  title: '设置：关于我们 / 更新历史',
+                  onClick: () => {
+                    setView('settings')
+                    if (settingsTab === 'changelog' && !changelog.versions.length) loadChangelog()
+                  },
+                },
+                h(Icon, { name: 'gear', size: 14 }),
+                h('span', null, '设置'),
+              ),
+              h('span', { className: 'db-rail-ver' }, `v${meta?.version ?? '0.1.0'} · 只读`),
+            ),
           ),
           h(
             'main',
@@ -3368,7 +3535,15 @@
                                 onDelete: deleteSchedule,
                                 onOpenRun: openRun,
                               })
-                              : h(Sources, {
+                              : view === 'settings'
+                                ? h(SettingsView, {
+                                  meta,
+                                  changelog,
+                                  tab: settingsTab,
+                                  onTab: setSettingsTab,
+                                  onLoadChangelog: loadChangelog,
+                                })
+                                : h(Sources, {
                           sources,
                           demos: meta?.demos ?? [],
                           drivers: meta?.drivers ?? {},
@@ -3573,7 +3748,12 @@
 .db-rail-item.is-active { background: var(--db-accent-soft); color: var(--db-accent); font-weight: 600; }
 .db-rail-item.is-active i { color: var(--db-accent); background: color-mix(in srgb, var(--db-accent) 12%, transparent); }
 .db-rail-item.is-active::before { content: ''; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 2.5px; border-radius: 2px; background: var(--db-accent); }
-.db-rail-foot { margin-top: auto; padding: 12px 8px 2px; display: flex; justify-content: space-between; font-size: 10.5px; color: var(--db-text3); border-top: 1px solid var(--db-border); }
+.db-rail-foot { margin-top: auto; padding: 10px 2px 2px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--db-border); }
+.db-rail-setting { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--db-text2); font-size: 12.5px; text-align: left; transition: background .14s, color .14s; }
+.db-rail-setting span { flex: 1; }
+.db-rail-setting:hover { background: var(--db-surface2); color: var(--db-text); }
+.db-rail-setting.is-active { background: var(--db-accent-soft); color: var(--db-accent); font-weight: 600; }
+.db-rail-ver { padding: 0 8px; font-size: 10px; color: var(--db-text3); letter-spacing: .01em; }
 .db-main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 20px 30px; scrollbar-gutter: stable; }
 .db-main::-webkit-scrollbar { width: 8px; }
 .db-main::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--db-border2) 70%, transparent); border-radius: 4px; }
@@ -3952,6 +4132,40 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
 .db-tpl-tab b { font-size: 12.5px; font-weight: 650; }
 .db-tpl-tab span { font-size: 10.5px; color: var(--db-text3); }
 .db-tpl-tab em { align-self: flex-start; margin-top: 2px; font-style: normal; font-size: 10px; color: var(--db-accent); }
+/* 设置：关于 / 更新历史 */
+.db-settings { display: flex; flex-direction: column; gap: 14px; max-width: 820px; }
+.db-settings-tabs { display: flex; gap: 8px; }
+.db-settings-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1px solid var(--db-border); border-radius: 9px; background: var(--db-surface); font-size: 12.5px; color: var(--db-text2); }
+.db-settings-tab:hover { border-color: var(--db-border2); color: var(--db-text); }
+.db-settings-tab.is-active { border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); background: color-mix(in srgb, var(--db-accent) 7%, var(--db-surface)); color: var(--db-accent); font-weight: 600; }
+.db-about { display: flex; flex-direction: column; gap: 14px; }
+.db-about-hero { display: flex; gap: 16px; align-items: flex-start; padding: 20px; border: 1px solid var(--db-border); border-radius: var(--db-r); background: var(--db-surface); }
+.db-about-logo { flex: none; width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; color: var(--db-accent); background: var(--db-accent-soft); border: 1px solid color-mix(in srgb, var(--db-accent) 18%, transparent); }
+.db-about-hero h2 { font-size: 17px; font-weight: 680; margin-bottom: 6px; }
+.db-about-hero p { font-size: 12.5px; color: var(--db-text2); line-height: 1.75; }
+.db-about-ver { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--db-text3); }
+.db-about-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.db-about-stat { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); }
+.db-about-stat b { font-size: 18px; font-weight: 700; color: var(--db-accent); font-variant-numeric: tabular-nums; }
+.db-about-stat span { font-size: 11px; color: var(--db-text3); }
+.db-about-block { padding: 16px 18px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); }
+.db-about-block h3 { font-size: 13px; font-weight: 650; margin-bottom: 8px; }
+.db-about-block p { font-size: 12.5px; color: var(--db-text2); line-height: 1.75; }
+.db-about-link { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px !important; color: var(--db-accent) !important; }
+.db-about-note { margin-top: 6px; font-size: 11px !important; color: var(--db-text3) !important; }
+.db-about-contact { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 20px; border: 1px solid var(--db-border); border-radius: var(--db-r); background: var(--db-surface); }
+.db-about-contact h3 { font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+.db-about-contact p { font-size: 12.5px; color: var(--db-text2); line-height: 1.7; max-width: 460px; }
+.db-about-qr { flex: none; width: 128px; height: 128px; border-radius: 10px; border: 1px solid var(--db-border); object-fit: contain; background: #fff; }
+.db-change-list { display: flex; flex-direction: column; gap: 12px; }
+.db-change-item { border: 1px solid var(--db-border); border-radius: var(--db-r); background: var(--db-surface); overflow: hidden; }
+.db-change-head { display: flex; align-items: center; gap: 9px; padding: 12px 16px; border-bottom: 1px solid var(--db-border); background: color-mix(in srgb, var(--db-surface2) 60%, transparent); }
+.db-change-ver { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.db-change-date { font-size: 11px; color: var(--db-text3); }
+.db-change-body { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 5px; }
+.db-change-line { font-size: 12.5px; color: var(--db-text2); line-height: 1.7; }
+.db-change-line.is-bullet { position: relative; padding-left: 14px; }
+.db-change-line.is-bullet::before { content: ''; position: absolute; left: 3px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--db-accent) 70%, transparent); }
 .db-tpl-editor { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; align-items: stretch; }
 .db-tpl-area { width: 100%; min-height: 420px; padding: 14px 16px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); color: var(--db-text); font: 12px/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
 .db-tpl-area:focus { outline: none; border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); }
@@ -4041,7 +4255,12 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
   .db-rail { width: 54px; padding: 12px 8px; }
   .db-rail-item span, .db-rail-item i { display: none; }
   .db-rail-item { justify-content: center; padding: 0; }
-  .db-rail-foot { display: none; }
+  .db-rail-setting { justify-content: center; padding: 0; }
+  .db-rail-setting span, .db-rail-ver { display: none; }
+  .db-rail-foot { padding: 10px 2px 2px; }
+  .db-about-stats { grid-template-columns: repeat(2, 1fr); }
+  .db-about-hero { flex-direction: column; }
+  .db-about-contact { flex-direction: column; align-items: flex-start; }
   .db-hero { grid-template-columns: 1fr; }
   .db-metrics { grid-template-columns: repeat(2, 1fr); }
   .db-hide-sm { display: none; }
@@ -4076,7 +4295,7 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
     return {
       inject: ['slots', 'layout'],
       /** 仅自检用：渲染脚本直接渲染这些组件 */
-      __components: { Panel, Overview, Findings, Drawer, Facts, History, Sources, SourceDialog, RulesView, TemplatesView, ScheduleView, ScheduleDialog, JobDialog, ReportDialog, ScoreRing, SidebarIcon },
+      __components: { Panel, Overview, Findings, Drawer, Facts, History, Sources, SourceDialog, RulesView, TemplatesView, ScheduleView, ScheduleDialog, JobDialog, ReportDialog, SettingsView, ChangelogTimeline, ScoreRing, SidebarIcon },
       /** 仅预览脚本用：单文件 HTML 里需要同一份样式 */
       __css: CSS,
       apply(ctx) {

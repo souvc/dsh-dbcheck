@@ -2,6 +2,8 @@
  * @description: Host 半片：注册 /dbcheck/api/* 路由，并把巡检能力挂成 agent 工具 dbcheck_inspect。
  *
  *   GET    /dbcheck/api/meta                    → 版本、数据目录、驱动状态、演示实例、规则数
+ *   GET    /dbcheck/api/changelog               → 更新历史（读 CHANGELOG.md，按版本切分）
+ *   GET    /dbcheck/api/qr                      → 联系方式二维码图片（PNG）
  *   GET    /dbcheck/api/sources                 → 数据源清单（不含密码）
  *   POST   /dbcheck/api/sources                 → 新增 / 更新数据源
  *   DELETE /dbcheck/api/sources?id=             → 删除数据源及其历史
@@ -67,6 +69,36 @@ try {
   pkg = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8'))
 } catch {
   // 打包后读不到 package.json 不影响功能
+}
+
+/** 更新历史：随包发布 CHANGELOG.md，按 ## 版本标题切成列表 */
+let changelog = []
+
+try {
+  const text = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'CHANGELOG.md'), 'utf8')
+
+  changelog = text.split(/^## /m).slice(1).map((block) => {
+    const lines = block.trim().split('\n')
+    const heading = lines.shift().trim()
+    const matched = heading.match(/^(v?\d+\.\d+\.\d+)\s*(.*)$/)
+
+    return {
+      version: matched ? matched[1] : heading,
+      date: matched ? matched[2] : '',
+      body: lines.join('\n').trim(),
+    }
+  })
+} catch {
+  // 缺 CHANGELOG 时返回空列表，前端显示兜底文案
+}
+
+/** 联系方式二维码：随包发布，供「关于我们」页展示 */
+let qrImage = null
+
+try {
+  qrImage = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'docs', 'images', 'wechat-qr.png'))
+} catch {
+  // 打包后缺图片时前端隐藏二维码，不影响其它功能
 }
 
 /**
@@ -376,6 +408,26 @@ async function route(ctx, req, res, url, rest) {
       ruleStats: ruleStats(),
       totalRules: ruleTotal,
     })
+    return
+  }
+
+  if (rest === '/api/changelog') {
+    sendJson(res, 200, { versions: changelog })
+    return
+  }
+
+  if (rest === '/api/qr') {
+    if (!qrImage) {
+      sendJson(res, 404, { error: '二维码图片不存在' })
+      return
+    }
+
+    res.writeHead(200, {
+      'content-type': 'image/png',
+      'content-length': qrImage.length,
+      'cache-control': 'public, max-age=86400',
+    })
+    res.end(qrImage)
     return
   }
 

@@ -140,6 +140,12 @@ const routes = {
     return { ok: true, rule: ruleSample, stats: { total: 70, enabled: 58, customized: 1 } }
   },
   [`GET api/report/${demoResult.id}.html`]: () => '<!doctype html><html><body><h1>数据库巡检报告</h1></body></html>',
+  'GET api/changelog': () => ({
+    versions: [
+      { version: 'v0.1.0', date: '', body: '首个可安装版本。\n- 23 种数据库、157 条只读规则\n- 四种导出与五套交付模板' },
+    ],
+  }),
+  'GET api/qr': () => '<binary>',
 }
 
 /* ---- jsdom ---- */
@@ -444,6 +450,21 @@ check(container.querySelectorAll('.db-weekdays button').length === 7, '每周模
 
 await click(button(container, '取消'))
 check(!container.querySelector('.db-dialog'), '关闭表单')
+
+console.log('设置：关于 / 更新历史')
+
+await click(container.querySelector('.db-rail-setting'))
+await wait(120)
+check(Boolean(container.querySelector('.db-settings')), '左下角设置按钮能打开设置页')
+check(container.querySelectorAll('.db-settings-tab').length === 2, '设置页两个子页')
+check(container.textContent.includes('关于我们'), '关于我们页有内容')
+check(container.querySelectorAll('.db-about-stat').length === 4, '关于页四项数据')
+check(Boolean(container.querySelector('.db-about-qr')), '关于页有联系二维码')
+
+await click([...container.querySelectorAll('.db-settings-tab')].find((item) => item.textContent.includes('更新历史')))
+await wait(120)
+check(container.querySelectorAll('.db-change-item').length >= 1, '更新历史渲染版本卡片')
+check(container.textContent.includes('v0.1.0'), '更新历史显示版本号')
 
 await click(container.querySelectorAll('.db-rail-item')[0])
 check(Boolean(container.querySelector('.db-score-card')), '回到总览')

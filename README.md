@@ -4,6 +4,12 @@ DeepSeek Harness 插件版数据库巡检：在 DSH 侧栏点开，连上数据�
 
 设计参考开源项目 DBCheck：问题对象（风险项 / 等级 / 现象 / 优先级 / 修复 SQL）、五维模型、健康分与等级、向导式新建巡检、历史对比都保留了；界面按 DSH 的宿主主题 token 重写，强调色沿用原项目的青绿。
 
+```powershell
+dsh plugin add github:souvc/dsh-dbcheck#v0.1.0
+```
+
+Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页面即可。
+
 ![总览](docs/images/overview.png)
 
 ## 功能
@@ -98,17 +104,65 @@ DeepSeek Harness 插件版数据库巡检：在 DSH 侧栏点开，连上数据�
 
 ## 安装
 
-方式一（推荐）——在 Harness 对话框里执行，`target` 指向含 `package.json` 的这一层：
+`client.js` 和 `index.js` 都是**随包带好的成品**，不用 clone 源码、不用本地编译、不用装构建工具。数据库驱动在 `package.json` 里声明，由安装流程自动拉取。
+
+### 方式一：直接给 GitHub 地址（最简单）
+
+不用下载源码、不用 clone，`dsh plugin add` 会把仓库当 pnpm 依赖装进当前 profile：
+
+```powershell
+# 锁版本（推荐）
+dsh plugin add github:souvc/dsh-dbcheck#v0.1.0
+
+# 或跟随 main 最新提交
+dsh plugin add github:souvc/dsh-dbcheck#main
+```
+
+不带 `#` 的写法（`github:souvc/dsh-dbcheck`）等价于 `#main`：pnpm 拉的是**默认分支的最新提交**，不是「最新的 tag」，然后把那个 commit 钉进 `pnpm-lock.yaml`。想稳定复现就写 tag，想尝鲜就不写或写 `#main`；只有再次执行 `add` 才会重新解析到更新的提交。
+
+也可以在 DSH 的「设置 → 插件 → 添加插件」里填同样的地址。装完刷新页面（`Ctrl+R`），侧栏出现「数据库巡检」入口（数据库图标）。没出现就执行一次 `plugin_manager list_bundles`，确认能看到 `dsh-dbcheck`。
+
+> 暂未发布到 npm；发布后可以直接 `dsh plugin add dsh-dbcheck`。
+
+### 方式二：让 Agent 直接装 GitHub 地址
+
+在 Harness 对话框里执行，同样不用 clone：
 
 ```
-plugin_manager install_bundle target="D:/workgithub/deepseek-harness/dsh-dbcheck"
+plugin_manager install_bundle target="https://github.com/souvc/dsh-dbcheck"
 ```
 
-方式二——手动挂载到你的 profile：在该 profile 的 `package.json` 里加依赖并 link 到本目录，重启 Harness。
+### 方式三：克隆后从本地目录安装
 
-装完左侧栏出现「数据库巡检」入口（数据库图标）。没出现就刷新一次 Web 页面（Ctrl+R），并确认 `plugin_manager list_bundles` 里能看到 `dsh-dbcheck`。
+改代码时推荐这种方式——仓库目录本身就是插件目录，改完 `client.js` 刷新页面即可，不用重新安装：
 
-依赖说明：
+```powershell
+git clone https://github.com/souvc/dsh-dbcheck.git
+# 在 DSH 里让 Agent 执行：
+plugin_manager install_bundle target="你克隆下来的目录/dsh-dbcheck"
+```
+
+> 想先验证再装：`npm install && npm test`，全绿再安装。
+
+### 升级
+
+再 `add` 一次新 tag 即可，**不用先卸载**（原地替换，profile 里的依赖规格会一起改掉）：
+
+```powershell
+dsh plugin add github:souvc/dsh-dbcheck#v0.1.0
+```
+
+每个版本的改动见 [CHANGELOG.md](CHANGELOG.md) 与 [Tags](https://github.com/souvc/dsh-dbcheck/tags)。装完刷新页面（`Ctrl+R`），不用重启 DSH；想退回旧版就再 `add` 一次旧 tag。
+
+### 卸载
+
+```powershell
+dsh plugin remove dsh-dbcheck
+# 或在 DSH 里让 Agent 执行：
+plugin_manager remove_bundle target="dsh-dbcheck"
+```
+
+### 依赖说明
 
 - 已随插件安装：`mysql2`、`pg`、`oracledb`、`mssql`、`mongodb`、`dmdb`。
 - SQLite 走 Node 内置 `node:sqlite`；ClickHouse 走原生 `fetch`；Redis / Redis Cluster 走 `node:net` 自写 RESP，零第三方依赖。

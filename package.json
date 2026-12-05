@@ -1,15 +1,24 @@
 {
   "name": "dsh-dbcheck",
   "version": "0.1.0",
-  "private": true,
   "description": "数据库巡检：连上 MySQL / PostgreSQL / Oracle / SQL Server / MongoDB / 达梦 / Db2 / Redis 等 23 种数据库跑一遍只读巡检，出健康评分、风险清单和修复建议，报告能导出，规则与模板可维护。",
+  "author": "souvc <291117974@qq.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/souvc/dsh-dbcheck.git"
+  },
+  "homepage": "https://github.com/souvc/dsh-dbcheck",
+  "bugs": {
+    "url": "https://github.com/souvc/dsh-dbcheck/issues"
+  },
   "type": "module",
   "icon": "icon.svg",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
@@ -18,7 +27,9 @@
     "lib/**/*.js",
     "cordis.patch.yml",
     "icon.svg",
+    "package.json",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "docs/**"
   ],
@@ -30,7 +41,8 @@
     "route-smoke": "node scripts/route-smoke.mjs",
     "render": "node scripts/render-smoke.mjs",
     "preview": "node scripts/preview.mjs",
-    "test": "node scripts/build-client.mjs --check && node scripts/smoke.mjs && node scripts/collect-smoke.mjs && node scripts/route-smoke.mjs"
+    "test": "node scripts/build-client.mjs --check && node scripts/smoke.mjs && node scripts/collect-smoke.mjs && node scripts/route-smoke.mjs",
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "dmdb": "^1.0.52452",
@@ -44,6 +56,7 @@
     "deepseek-harness",
     "dsh",
     "plugin",
+    "dsh-plugin",
     "database",
     "dbcheck",
     "inspection",

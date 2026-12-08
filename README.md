@@ -5,7 +5,7 @@ DeepSeek Harness 插件版数据库巡检：在 DSH 侧栏点开，连上数据�
 围绕「连库 → 采集 → 规则判定 → 评分 → 报告」这条链路设计：问题对象（风险项 / 等级 / 现象 / 优先级 / 修复 SQL）、五维模型、健康分与等级、向导式新建巡检、历史对比都在里面；界面按 DSH 的宿主主题 token 重写。
 
 ```powershell
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.1
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.3
 ```
 
 Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页面即可。
@@ -125,7 +125,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 
 ```powershell
 # 锁版本（推荐）
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.1
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.3
 
 # 或跟随 main 最新提交
 dsh plugin add github:souvc/dsh-dbcheck#main
@@ -162,7 +162,7 @@ plugin_manager install_bundle target="你克隆下来的目录/dsh-dbcheck"
 再 `add` 一次新 tag 即可，**不用先卸载**（原地替换，profile 里的依赖规格会一起改掉）：
 
 ```powershell
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.1
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.3
 ```
 
 每个版本的改动见 [CHANGELOG.md](CHANGELOG.md) 与 [Tags](https://github.com/souvc/dsh-dbcheck/tags)。装完刷新页面（`Ctrl+R`），不用重启 DSH；想退回旧版就再 `add` 一次旧 tag。

@@ -16,7 +16,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 
 - **一次巡检 5 张表就够看**：健康评分环 + 五维得分（性能 26%、可用性 22%、配置 20%、安全 20%、容量 12%）+ 风险分布 + 优先处理 Top5 + 关键指标卡 + 实例信息。
 - **23 种数据库、10 套采集器**：MySQL、MariaDB、TiDB、OceanBase MySQL、GBase 8a、PostgreSQL、KingbaseES、openGauss、HighGo、UXDB、Vastbase、IvorySQL、HaloDB、SQLite、ClickHouse、Redis、Redis Cluster、Oracle、OceanBase Oracle、SQL Server、MongoDB、达梦 DM8、IBM Db2。同协议族共用采集与规则，新增类型只改注册表，不动主流程。
-- **157 条只读规则**：MySQL 系 36、PostgreSQL 系 27、SQLite 7、ClickHouse 14、Redis 20、Oracle 11、SQL Server 11、MongoDB 10、达梦 11、Db2 10。覆盖连接、慢查询、锁与事务、持久化、复制、主键与引擎、容量与碎片、账号权限、TLS、版本 EOL、副本延迟、缓存脏页、死锁、归档与备份等。
+- **161 条只读规则**：MySQL 系 38、PostgreSQL 系 29、SQLite 7、ClickHouse 14、Redis 20、Oracle 11、SQL Server 11、MongoDB 10、达梦 11、Db2 10。覆盖连接、慢查询、锁与事务、持久化、复制、主键与引擎、容量与碎片、磁盘余量、账号权限、TLS、版本 EOL、副本延迟、缓存脏页、死锁、归档与备份等。
 - **数据库图标全部用内联 SVG**：每种类型一枚「圆角底色 + 数据库圆柱 + 类型缩写」，颜色按产品区分，不依赖外部图片或品牌素材；数据源卡片、下拉菜单、演示列表、规则库共用同一套图标。
 - **问题清单可筛可搜**：按等级分段、按维度 chips、按关键词（标题 / 现象 / 规则编号 / 建议）过滤；右侧抽屉看现象、依据、处理建议、参考 SQL，支持 ← → 翻条与一键复制。
 - **各列表都能搜**：采集明细按章节 / 指标 / 表名 / 参数值搜，巡检历史按实例名、类型、状态、时间搜，数据源与演示实例按名称、地址、类型搜，定时计划按计划名、数据源、状态搜；匹配数量和空结果都有明确提示。
@@ -206,7 +206,7 @@ plugin_manager remove_bundle target="dsh-dbcheck"
 
 ### 报告模板
 
-左侧「报告模板」分两层：**先选风格套件，再按需微调单格式**。切换后下一次导出立即生效。
+左侧「报告模板」分两层：**先预览并选择风格套件，再按需微调单格式**。每套风格都可先用演示巡检数据查看真实 HTML / PDF 版式，确认后再切换；预览不会修改当前配置，切换后下一次导出立即生效。
 
 | 风格 | 适合场景 | 版式要点 |
 | --- | --- | --- |
@@ -317,10 +317,12 @@ index.js              Host 半片：/dbcheck 路由 + 2 个 agent 工具
 client/ui.js          面板源码（React，无第三方 UI 库）
 client/icons.js       23 种数据库的内联 SVG 图标
 client.js             构建产物，DSH 加载的浏览器半片
+locale/en.json        插件列表 / 详情页显示的名称与描述（英文）
+locale/zh.json        同上（中文）
 lib/types.js          23 种数据库元数据：默认端口 / 账号 / 协议族
 lib/collect/registry.js  类型 → 采集器 / 规则 / 演示的唯一注册表
 lib/collect/*.js      10 套协议的只读采集（mysql / postgres / sqlite / clickhouse / redis / oracle / sqlserver / mongodb / dm / db2）
-lib/rules/*.js        157 条规则
+lib/rules/*.js        161 条规则
 lib/sections.js       各库采集明细章节
 lib/engine.js         评分、维度、报告（Markdown / HTML）
 lib/store.js          本机数据目录与原子写
@@ -342,6 +344,7 @@ docs/DESIGN.md        架构、接口、规则清单
 - MongoDB 采集单节点或副本集，不覆盖分片集群的 mongos 拓扑；Redis Cluster 最多采集 12 个主节点，超出部分在 warning 里说明。
 - MySQL 系里有 14 条 InnoDB / binlog / query cache 专项规则只对 MySQL、MariaDB 生效，TiDB、OceanBase、GBase 会自动跳过（`rule.appliesTo` + `ctx.product`），避免误报。
 - 巡检是短查询巡检，不做长期采集与指标趋势；趋势只按历史记录做分数对比。
+- MySQL / PostgreSQL 的磁盘剩余百分比来自本机 `statfs`：仅当 DSH 与数据库同机、或数据目录已挂载到本机时可读；数据源里可填「磁盘挂载路径」指向挂载点。远程库读不到文件系统容量时，指标卡显示「未采集」，不误报，但仍会采集 binlog / WAL 目录体积做容量判断。
 
 ## 许可
 

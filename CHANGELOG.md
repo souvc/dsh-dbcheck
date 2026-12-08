@@ -1,5 +1,21 @@
 # 更新记录
 
+## v0.2.3
+
+插件列表里不再是裸包名 `dsh-dbcheck`。
+
+- 新增 `locale/en.json`、`locale/zh.json`：`meta.title`「数据库巡检」与一段功能描述，中英各一份。
+- `package.json` 导出 `./locale/*.json`，并把 `locale/*.json` 放进 `files`。
+
+## v0.2.2
+
+新增 MySQL / PostgreSQL 磁盘余量巡检。
+
+- 关键指标卡增加「磁盘剩余」，采集明细增加「磁盘与日志占用」章节（数据目录、文件系统总量/可用、binlog / WAL 体积）。
+- 新增 4 条容量规则：数据目录磁盘空间不足（MYSQL-DISK-01 / PG-DISK-01）、binlog 占用超过数据量（MYSQL-DISK-02）、WAL 目录占用过大（PG-DISK-02）。
+- 磁盘余量来自本机 statfs：同机或挂载数据目录时可读；远程库读不到时显示「未采集」，不误报，仍采集 binlog / WAL 体积。数据源新增可选的「磁盘挂载路径」。
+- 规则总数 157 → 161。
+
 ## v0.2.1
 
 优化部分文字描述，读起来更顺。

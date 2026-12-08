@@ -24,7 +24,7 @@ DSH Web ──► client.js（浏览器半片，__ModuleLoader__ 注册；含内
               ├─ lib/collect/*     只读采集（mysql2 / pg / oracledb / mssql / mongodb / dmdb / node:sqlite / fetch / net）
               ├─ lib/collect/registry.js  类型 → 采集器 / 规则 / 演示的唯一注册表
               ├─ lib/types.js      23 种数据库元数据（默认端口、账号、协议族）
-              ├─ lib/rules/*       157 条规则（纯函数，读归一化上下文）
+              ├─ lib/rules/*       161 条规则（纯函数，读归一化上下文）
               ├─ lib/engine.js     评分、汇总
               ├─ lib/report.js     Markdown / HTML / Word 渲染与模板占位
               ├─ lib/pdf.js        HTML → PDF（本机 Edge / Chrome 无头打印）
@@ -48,6 +48,12 @@ DSH Web ──► client.js（浏览器半片，__ModuleLoader__ 注册；含内
 - 走 HTTP 接口（默认 8123），`POST` SQL + `FORMAT JSON`，认证头 `X-ClickHouse-User / X-ClickHouse-Key`，URL 带 `max_execution_time=8`。
 - 章节：版本与 uptime、settings、metrics、events、表清单与总量、part 数量、活跃查询、mutation、副本、磁盘；副本表在单机上不存在属正常，静默跳过。
 - 超时用 `AbortSignal.timeout(10s)`；HTTP 非 200 取响应首行作为错误。
+
+### 磁盘余量采集（MySQL / PostgreSQL）
+
+- 纯 SQL 读不到文件系统 free，采集层分两路：`lib/collect/disk.js` 用 `statfsSync` 读本机挂载点得到真实 total/free/freePct；SQL 只读查询给出库内可见的占用构成（MySQL `SHOW BINARY LOGS`，PG `pg_ls_waldir()`），合成 `ctx.volumes`。
+- 路径优先级：数据源的 `diskPath`（用户显式配置的本机挂载点）> 服务端 `datadir` / `data_directory`。远程库两者都读不到时 `statfs: false`，指标卡显示「未采集」，DISK-01 规则跳过，不臆造风险。
+- `buildVolumes` 是纯函数，两个采集器共用；`npm test` 覆盖「余量不足触发」「远程库不误报」「binlog/WAL 膨胀」三种判定。
 
 ### Redis 采集
 
@@ -118,6 +124,7 @@ DSH Web ──► client.js（浏览器半片，__ModuleLoader__ 注册；含内
 | GET | `/api/rules?type=` | 规则清单：`id / title / dimension / type / defaultSeverity / enabled / severity / customized` + 统计 |
 | POST | `/api/rules` | 维护规则：`{ id, enabled?, severity? }`，或 `{ reset: true }` 恢复默认 |
 | GET | `/api/templates` | 模板清单：`key / label / desc / body / defaultBody / customized` + 变量说明 |
+| GET | `/api/templates/preview?preset=` | 用演示巡检结果渲染指定风格的 HTML 预览，不写历史、不改当前配置 |
 | POST | `/api/templates` | 保存模板：`{ format, body }`；或 `{ format, reset: true }` 恢复默认 |
 | GET | `/api/schedules` | 定时计划清单：`id / name / sourceId / sourceName / enabled / mode / time / weekdays / intervalMinutes / at / persist / catchUp / nextRunAt / last* / runCount / running` |
 | POST | `/api/schedules` | 新增或更新计划：`{ id?, name, sourceId, mode, time?, weekdays?, intervalMinutes?, at?, enabled?, persist?, catchUp?, note? }`，保存时重算 `nextRunAt` |
@@ -185,7 +192,7 @@ trigger 'manual' | 'schedule'   scheduleId string | null
 - **定时巡检**：顶部四格统计（计划数 / 已启用 / 今天已跑 / 下次执行倒计时）+ 计划/记录搜索；每行「启停开关 + 名称 + 频率标签 + 数据源 + 最近结果 + 下次时间 + 立即执行 / 编辑 / 删除」；下方是最近定时巡检记录表。新建/编辑用对话框：名称、数据源、四种频率（按频率切换时间 / 星期 / 间隔 / 日期时间控件）、补跑与保留历史开关，底部实时预览下次执行时间。页面每 30s 刷新倒计时，有计划在执行时 3s 轮询一次。
 - **数据源**：卡片式列表 + 演示实例 + 驱动状态，顶部可按名称、地址、类型搜索；新增/编辑用对话框，按类型预填常用值，先测连接再保存。
 - **规则库**：按协议族切换（MySQL / PostgreSQL / SQLite / ClickHouse / Redis / Oracle / SQL Server / MongoDB / 达梦 / Db2）+ 具体数据库选择 + 关键词搜索。选中同族产品时（如 TiDB）显示「36 条中 22 条适用、14 条自动跳过」，不适用的规则置灰并带「不适用」标记，开关与等级下拉禁用；维护项仍按协议族共用。每行是「启停开关 + 规则标题 + 维度 + 当前等级 + 等级下拉」，顶部有全部 / 适用 / 停用 / 自定义统计与「恢复默认」。
-- **报告模板**：Markdown / HTML / Word 三个 tab；左侧等宽文本编辑器，右侧变量 chips（点击插入光标处）；底部保存 / 恢复默认，未保存时有提示。HTML 必须保留 `{{content}}`，Word 用 Markdown 语法。
+- **报告模板**：五套风格卡片各有「预览」入口，弹窗用演示数据展示真实 HTML / PDF 版式，可直接「使用这套模板」；Markdown / HTML / Word 三个 tab 下方是等宽文本编辑器与变量 chips（点击插入光标处）；底部保存 / 恢复默认，未保存时有提示。HTML 必须保留 `{{content}}`，Word 用 Markdown 语法。
 
 视觉实现：
 
@@ -196,7 +203,7 @@ trigger 'manual' | 'schedule'   scheduleId string | null
 
 ## 9. 规则清单
 
-### MySQL（36）
+### MySQL（38）
 
 | ID | 维度 | 规则 |
 | --- | --- | --- |
@@ -232,12 +239,14 @@ trigger 'manual' | 'schedule'   scheduleId string | null
 | MYSQL-QCACHE-01 | 性能 | 查询缓存仍开启 |
 | MYSQL-RPL-01 | 可用性 | 主从复制状态异常 |
 | MYSQL-BINLOG-02 | 容量 | binlog 过期时间未设置 |
+| MYSQL-DISK-01 | 容量 | 数据目录磁盘空间不足（statfs） |
+| MYSQL-DISK-02 | 容量 | binlog 占用超过数据量 |
 | MYSQL-CONN-03 | 可用性 | 异常中止连接比例偏高 |
 | MYSQL-CACHE-01 | 性能 | 表缓存接近上限 |
 | MYSQL-PERF-01 | 性能 | performance_schema 未开启 |
 | MYSQL-TMP-02 | 配置 | 临时表内存上限不一致 |
 
-### PostgreSQL（27）
+### PostgreSQL（29）
 
 | ID | 维度 | 规则 |
 | --- | --- | --- |
@@ -262,6 +271,8 @@ trigger 'manual' | 'schedule'   scheduleId string | null
 | PG-RPL-01 | 可用性 | 流复制状态异常 |
 | PG-WAL-01 | 可用性 | wal_level 过低 |
 | PG-DBSIZE-01 | 容量 | 单库容量过大 |
+| PG-DISK-01 | 容量 | 数据目录磁盘空间不足（statfs） |
+| PG-DISK-02 | 容量 | WAL 目录占用过大 |
 | PG-XID-01 | 可用性 | 事务 ID 年龄过高（回卷风险） |
 | PG-CACHE-01 | 性能 | 缓存命中率偏低 |
 | PG-CKPT-01 | 性能 | 检查点过多由请求触发 |

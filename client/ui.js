@@ -368,6 +368,7 @@
         gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
         info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
         book: 'M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22zM4 19.5A2.5 2.5 0 0 1 6.5 17H20',
+        eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
         dot: 'M12 12h.01',
       }
 
@@ -1477,6 +1478,21 @@
                 : isClickhouse
                   ? '走 HTTP 接口（默认 8123），默认库填 default 或业务库名；账号需要有 system 表的只读权限。'
                   : '留空会扫描实例下所有业务库；表很多时（>400 张）插件会跳过表级检查以免拖慢巡检，建议填上要重点看的库。'),
+            ['mysql', 'postgres'].includes(familyOf(draft.type))
+              ? h(
+                'label',
+                { className: 'db-field' },
+                h('span', null, '磁盘挂载路径（可选）'),
+                h('input', {
+                  value: draft.diskPath ?? '',
+                  placeholder: '同机时自动读取；远程库填本机挂载点，例如 D:/dbdata',
+                  onChange: (event) => update({ diskPath: event.target.value }),
+                }),
+              )
+              : null,
+            ['mysql', 'postgres'].includes(familyOf(draft.type))
+              ? h('p', { className: 'db-tip' }, '磁盘剩余百分比需要 DSH 与数据库同机、或数据目录已挂载到本机才可读；不填只采集 binlog / WAL 占用。')
+              : null,
             h(
               'label',
               { className: 'db-field' },
@@ -1770,7 +1786,7 @@
 
     /**
      * 报告模板管理
-     * @param {{templates: Array<object>, variables: Array<Array<string>>, presets: Array<object>, preset: string, format: string, loading: boolean, saving: boolean, onFormat: Function, onPreset: Function, onSave: Function, onReset: Function}} props 参数
+     * @param {{templates: Array<object>, variables: Array<Array<string>>, presets: Array<object>, preset: string, format: string, loading: boolean, saving: boolean, onFormat: Function, onPreset: Function, onPreview: Function, onSave: Function, onReset: Function}} props 参数
      * @returns {object} 组件
      */
     function TemplatesView(props) {
@@ -1812,26 +1828,48 @@
         h(
           'div',
           { className: 'db-rules-head' },
-          h('div', null, h('h3', null, '报告模板'), h('p', null, '先挑一套交付风格，再按需改抬头、配色、落款；PDF 用 HTML 模板，Word 用 Markdown 语法。')),
+          h('div', null, h('h3', null, '报告模板'), h('p', null, '先用演示报告预览整套风格，满意后再切换；也可按需改抬头、配色、落款。PDF 用 HTML 模板，Word 用 Markdown 语法。')),
           active.customized ? h(Tag, { tone: 'medium' }, '已自定义') : null,
         ),
         h(
           'div',
           { className: 'db-tpl-presets' },
           (props.presets ?? []).map((item) => h(
-            'button',
+            'div',
             {
-              type: 'button',
               key: item.key,
-              title: item.scene,
               className: `db-tpl-preset ${item.key === props.preset ? 'is-active' : ''}`,
-              onClick: () => props.onPreset(item.key),
             },
-            h('i', { className: 'db-tpl-preset-dot', style: { background: item.tone } }),
-            h('b', null, item.label),
-            h('span', null, item.desc),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'db-tpl-preset-select',
+                title: item.scene,
+                onClick: () => props.onPreset(item.key),
+              },
+              h('i', { className: 'db-tpl-preset-dot', style: { background: item.tone } }),
+              h('b', null, item.label),
+              h('span', null, item.desc),
+            ),
             item.recommended ? h('em', null, '推荐') : null,
-            item.active ? h('small', null, '使用中') : null,
+            h(
+              'div',
+              { className: 'db-tpl-preset-actions' },
+              item.active ? h('small', null, '使用中') : h('span', null, item.scene),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'db-tpl-preset-preview',
+                  title: `用演示数据预览${item.label}`,
+                  'aria-label': `预览${item.label}`,
+                  onClick: () => props.onPreview(item),
+                },
+                h(Icon, { name: 'eye', size: 12 }),
+                '预览',
+              ),
+            ),
           )),
         ),
         h(
@@ -1899,6 +1937,90 @@
           ),
         ),
         h('p', { className: 'db-tip' }, '导出时实时读取当前模板；改坏了点「恢复默认」即可回到内置版式。'),
+      )
+    }
+
+    /**
+     * 模板风格预览：使用演示数据渲染真实 HTML / PDF 版式，确认后再切换。
+     * @param {{preview: object, active: boolean, saving: boolean, onClose: Function, onRetry: Function, onUse: Function}} props 参数
+     * @returns {object} 组件
+     */
+    function TemplatePreviewDialog(props) {
+      const closeRef = useRef(null)
+      const preview = props.preview
+
+      useEffect(() => {
+        const previous = document.activeElement
+        const onKey = (event) => {
+          if (event.key === 'Escape') props.onClose()
+        }
+
+        closeRef.current?.focus()
+        window.addEventListener('keydown', onKey)
+
+        return () => {
+          window.removeEventListener('keydown', onKey)
+          if (previous?.isConnected) previous.focus()
+        }
+      }, [props.onClose])
+
+      return h(
+        'div',
+        { className: 'db-mask' },
+        h(
+          'div',
+          { className: 'db-dialog db-dialog-template-preview', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'db-template-preview-title' },
+          h(
+            'header',
+            { className: 'db-dialog-head' },
+            h(
+              'div',
+              { className: 'db-report-title' },
+              h('h3', { id: 'db-template-preview-title' }, `模板预览 · ${preview.label}`),
+              h('span', null, `${preview.scene || '交付报告'} · 演示数据 · HTML / PDF 实际版式`),
+            ),
+            h('button', { ref: closeRef, type: 'button', className: 'db-icon-btn', title: '关闭', 'aria-label': '关闭模板预览', onClick: props.onClose }, h(Icon, { name: 'x', size: 16 })),
+          ),
+          h(
+            'div',
+            { className: 'db-template-preview-body' },
+            preview.loading
+              ? h('div', { className: 'db-booting' }, h('span', { className: 'db-spin' }), '正在生成演示报告…')
+              : preview.error
+                ? h(
+                  'div',
+                  { className: 'db-template-preview-error', role: 'alert' },
+                  h(Icon, { name: 'alert', size: 22 }),
+                  h('b', null, '预览生成失败'),
+                  h('p', null, preview.error),
+                  h('button', { type: 'button', className: 'db-btn', onClick: props.onRetry }, h(Icon, { name: 'refresh', size: 13 }), '重新预览'),
+                )
+                : h('iframe', {
+                  className: 'db-report-frame',
+                  title: `${preview.label}模板预览`,
+                  sandbox: '',
+                  srcDoc: preview.html,
+                }),
+          ),
+          h(
+            'footer',
+            { className: 'db-dialog-foot' },
+            h('span', { className: 'db-tip' }, '预览不会修改当前模板，也不会写入巡检历史。'),
+            h('span', { className: 'db-spacer' }),
+            h('button', { type: 'button', className: 'db-btn', onClick: props.onClose }, '再看看'),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'db-btn db-btn-primary',
+                disabled: props.active || props.saving || preview.loading || Boolean(preview.error),
+                onClick: props.onUse,
+              },
+              props.saving ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'check', size: 13 }),
+              props.active ? '当前使用中' : props.saving ? '正在切换' : '使用这套模板',
+            ),
+          ),
+        ),
       )
     }
 
@@ -2473,7 +2595,7 @@
       const tab = props.tab ?? 'about'
       const stats = [
         ['支持数据库', `${meta.typeCount ?? 23} 种`],
-        ['内置规则', `${meta.totalRules ?? 157} 条`],
+        ['内置规则', `${meta.totalRules ?? 161} 条`],
         ['规则库', `${meta.families?.length ?? 10} 套`],
         ['报告风格', '5 套'],
       ]
@@ -2518,7 +2640,7 @@
         'section',
         { className: 'db-about-block' },
         h('h3', null, '它能做什么'),
-        h('p', null, '只读巡检 23 种数据库，157 条规则覆盖连接、慢查询、锁、复制、容量、权限与备份；健康评分 + 五维得分 + 风险清单 + 修复 SQL。四种导出、五套交付模板，规则可维护、支持定时巡检。'),
+        h('p', null, '只读巡检 23 种数据库，161 条规则覆盖连接、慢查询、锁、复制、容量、磁盘余量、权限与备份；健康评分 + 五维得分 + 风险清单 + 修复 SQL。四种导出、五套交付模板，规则可维护、支持定时巡检。'),
       )
 
       const repo = h(
@@ -2574,6 +2696,8 @@
       const [logRun, setLogRun] = useState(null)
       const [ruleState, setRuleState] = useState({ type: 'mysql', product: 'mysql', rules: [], stats: null, loading: false, saving: false })
       const [templateState, setTemplateState] = useState({ format: 'markdown', templates: [], variables: [], presets: [], preset: 'classic', loading: false, saving: false })
+      const [templatePreview, setTemplatePreview] = useState(null)
+      const templatePreviewRequest = useRef(0)
       const [scheduleState, setScheduleState] = useState({ schedules: [], loading: false, saving: false })
       const [changelog, setChangelog] = useState({ versions: [], loading: false })
       const [settingsTab, setSettingsTab] = useState('about')
@@ -2679,6 +2803,41 @@
       }, [showToast])
 
       /**
+       * 关闭模板预览，并让尚未返回的预览请求失去提交资格。
+       */
+      const closeTemplatePreview = useCallback(() => {
+        templatePreviewRequest.current += 1
+        setTemplatePreview(null)
+      }, [])
+
+      /**
+       * 用演示数据预览指定风格，不修改当前模板配置。
+       * @param {object} preset 模板风格
+       */
+      const previewTemplatePreset = useCallback(async (preset) => {
+        const requestId = ++templatePreviewRequest.current
+
+        setTemplatePreview({ preset: preset.key, label: preset.label, scene: preset.scene, html: '', loading: true, error: '' })
+
+        try {
+          const body = await api(`api/templates/preview?preset=${encodeURIComponent(preset.key)}`)
+
+          if (!body?.html) throw new Error('预览接口没有返回报告内容')
+          if (requestId !== templatePreviewRequest.current) return
+
+          setTemplatePreview((current) => current?.preset === preset.key
+            ? { ...current, html: body.html, loading: false, error: '' }
+            : current)
+        } catch (cause) {
+          if (requestId !== templatePreviewRequest.current) return
+
+          setTemplatePreview((current) => current?.preset === preset.key
+            ? { ...current, loading: false, error: cause.message }
+            : current)
+        }
+      }, [])
+
+      /**
        * 保存模板
        * @param {string} format 格式
        * @param {string} body 模板内容
@@ -2727,12 +2886,13 @@
         try {
           await api('api/templates', { method: 'POST', body: JSON.stringify({ preset }) })
           await loadTemplates()
+          closeTemplatePreview()
           showToast('已切换模板风格，下次导出立即生效', 'ok')
         } catch (cause) {
           setTemplateState((current) => ({ ...current, saving: false }))
           showToast(cause.message, 'bad')
         }
-      }, [loadTemplates, showToast])
+      }, [loadTemplates, closeTemplatePreview, showToast])
 
       /**
        * 读取定时计划
@@ -3513,6 +3673,7 @@
                               saving: templateState.saving,
                               onFormat: (format) => setTemplateState((current) => ({ ...current, format })),
                               onPreset: selectPresetBody,
+                              onPreview: previewTemplatePreset,
                               onSave: saveTemplateBody,
                               onReset: resetTemplateBody,
                             })
@@ -3619,6 +3780,17 @@
             onClose: () => setLogRun(null),
             onRetry: logRun.sourceId ? () => { setLogRun(null); run(logRun.sourceId) } : null,
             onCopy: async (value) => showToast((await copyText(value)) ? '日志已复制' : '复制失败', 'ok'),
+          })
+          : null,
+
+        templatePreview
+          ? h(TemplatePreviewDialog, {
+            preview: templatePreview,
+            active: templateState.preset === templatePreview.preset,
+            saving: templateState.saving,
+            onClose: closeTemplatePreview,
+            onRetry: () => previewTemplatePreset({ ...templatePreview, key: templatePreview.preset }),
+            onUse: () => selectPresetBody(templatePreview.preset),
           })
           : null,
 
@@ -4116,15 +4288,21 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
 
 /* 报告模板 */
 .db-tpl-page { display: flex; flex-direction: column; gap: 12px; }
-.db-tpl-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.db-tpl-preset { position: relative; display: grid; grid-template-columns: 10px 1fr; align-items: center; gap: 2px 8px; padding: 10px 12px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); text-align: left; transition: border-color .14s, background .14s; }
+.db-tpl-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.db-tpl-preset { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); overflow: hidden; transition: border-color .14s, background .14s; }
 .db-tpl-preset:hover { border-color: var(--db-border2); }
 .db-tpl-preset.is-active { border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); background: color-mix(in srgb, var(--db-accent) 6%, var(--db-surface)); }
+.db-tpl-preset-select { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: center; gap: 2px 8px; width: 100%; flex: 1; padding: 10px 12px 6px; text-align: left; }
 .db-tpl-preset-dot { width: 10px; height: 10px; border-radius: 50%; grid-row: span 2; }
-.db-tpl-preset b { font-size: 12px; font-weight: 650; }
-.db-tpl-preset span { font-size: 10px; color: var(--db-text3); }
-.db-tpl-preset em { position: absolute; top: 6px; right: 8px; font-style: normal; font-size: 9px; color: var(--db-accent); }
-.db-tpl-preset small { position: absolute; bottom: 6px; right: 8px; font-size: 9px; color: var(--db-accent); }
+.db-tpl-preset-select > b { font-size: 12px; font-weight: 650; }
+.db-tpl-preset-select > span { font-size: 10px; color: var(--db-text3); }
+.db-tpl-preset > em { position: absolute; top: 6px; right: 8px; font-style: normal; font-size: 9px; color: var(--db-accent); pointer-events: none; }
+.db-tpl-preset-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 27px; padding: 0 8px 7px 30px; }
+.db-tpl-preset-actions > span, .db-tpl-preset-actions > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--db-text3); }
+.db-tpl-preset-actions > small { color: var(--db-accent); }
+.db-tpl-preset-preview { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; padding: 3px 7px; border-radius: 6px; color: var(--db-accent); font-size: 10px; }
+.db-tpl-preset-preview:hover { background: var(--db-accent-soft); }
+.db-tpl-preset-select:focus-visible, .db-tpl-preset-preview:focus-visible { outline: 2px solid var(--db-accent); outline-offset: -2px; }
 .db-tpl-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .db-tpl-tab { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); text-align: left; }
 .db-tpl-tab:hover { border-color: var(--db-border2); }
@@ -4179,10 +4357,16 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
 .db-tpl-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* HTML 报告预览 */
-.db-dialog-report { width: min(1080px, 96vw); height: min(88vh, 920px); max-height: 92vh; }
+.db-dialog-report, .db-dialog-template-preview { width: min(1080px, 96vw); height: min(88vh, 920px); max-height: 92vh; }
 .db-report-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .db-report-title span { font-size: 10.5px; color: var(--db-text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .db-report-actions { display: flex; align-items: center; gap: 8px; }
+.db-template-preview-body { display: flex; flex: 1; min-height: 0; background: var(--db-surface2); }
+.db-template-preview-body > .db-booting { flex: 1; }
+.db-template-preview-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--db-high); }
+.db-template-preview-error b { font-size: 14px; }
+.db-template-preview-error p { max-width: 520px; color: var(--db-text2); font-size: 12px; }
+.db-template-preview-error .db-btn { margin-top: 6px; }
 .db-report-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
 
 /* 巡检进度 / 日志 */
@@ -4286,6 +4470,8 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
   .db-issue-meta, .db-issue > svg { display: none; }
   .db-run { grid-template-columns: 40px 1fr auto; }
   .db-run-counts, .db-run > .db-tag { display: none; }
+  .db-dialog-template-preview .db-dialog-foot { flex-wrap: wrap; }
+  .db-dialog-template-preview .db-dialog-foot > .db-tip { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .db-root * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
@@ -4295,7 +4481,7 @@ select.db-rule-filter { padding-right: 2px; cursor: pointer; }
     return {
       inject: ['slots', 'layout'],
       /** 仅自检用：渲染脚本直接渲染这些组件 */
-      __components: { Panel, Overview, Findings, Drawer, Facts, History, Sources, SourceDialog, RulesView, TemplatesView, ScheduleView, ScheduleDialog, JobDialog, ReportDialog, SettingsView, ChangelogTimeline, ScoreRing, SidebarIcon },
+      __components: { Panel, Overview, Findings, Drawer, Facts, History, Sources, SourceDialog, RulesView, TemplatesView, TemplatePreviewDialog, ScheduleView, ScheduleDialog, JobDialog, ReportDialog, SettingsView, ChangelogTimeline, ScoreRing, SidebarIcon },
       /** 仅预览脚本用：单文件 HTML 里需要同一份样式 */
       __css: CSS,
       apply(ctx) {

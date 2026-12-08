@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Database inspection",
+    "description": "Runs a read-only inspection against 23 database types — MySQL, PostgreSQL, Oracle, SQL Server, MongoDB, DM8, Db2, Redis, ClickHouse — and returns a health score, five-dimension breakdown, risk list and copy-ready fix SQL; reports export as Markdown, HTML, Word or PDF, rules and templates stay editable, and agents can call the dbcheck_inspect tool."
+  }
+}

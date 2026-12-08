@@ -107,7 +107,7 @@ console.log('基础接口')
 
   ok(changelog.status === 200, 'GET /api/changelog 200')
   ok(changelog.body.versions.length >= 1, `更新历史 ${changelog.body.versions.length} 个版本`)
-  ok(changelog.body.versions[0].version === 'v0.2.1', '最新版本 v0.2.1')
+  ok(changelog.body.versions[0].version === 'v0.2.3', '最新版本 v0.2.3')
   ok(changelog.body.versions[0].body.includes('-'), '版本正文保留列表')
 
   const rules = await call('/api/rules?type=mysql')
@@ -117,7 +117,7 @@ console.log('基础接口')
 
   const tidbRules = await call('/api/rules?type=tidb')
 
-  ok(tidbRules.body.stats.total === 36 && tidbRules.body.stats.applicable === 22, 'TiDB 复用 MySQL 规则库（36 条，适用 22 条）')
+  ok(tidbRules.body.stats.total === 38 && tidbRules.body.stats.applicable === 24, 'TiDB 复用 MySQL 规则库（38 条，适用 24 条）')
   ok(tidbRules.body.stats.skipped === 14, 'TiDB 跳过 14 条 MySQL 专有规则')
   ok(tidbRules.body.rules.some((rule) => rule.id === 'MYSQL-BUF-01' && rule.applies === false), '不适用规则带标记')
   ok(tidbRules.body.rules.some((rule) => rule.id === 'MYSQL-PK-01' && rule.applies === true), '通用规则仍适用')
@@ -304,14 +304,14 @@ console.log('规则库维护')
 {
   const before = await call('/api/rules?type=mysql')
 
-  ok(before.body.rules.length === 36, `MySQL 规则 ${before.body.rules.length} 条`)
-  ok(before.body.stats.total === 36, `MySQL 规则共 ${before.body.stats.total} 条`)
+  ok(before.body.rules.length === 38, `MySQL 规则 ${before.body.rules.length} 条`)
+  ok(before.body.stats.total === 38, `MySQL 规则共 ${before.body.stats.total} 条`)
   ok(before.body.rules.every((rule) => rule.enabled), '默认全部启用')
   ok(before.body.rules.some((rule) => rule.defaultSeverity === 'high'), '规则带默认等级')
 
   const pgRules = await call('/api/rules?type=postgres')
 
-  ok(pgRules.body.stats.total === 27, `切换类型统计随之变化（PostgreSQL ${pgRules.body.stats.total} 条）`)
+  ok(pgRules.body.stats.total === 29, `切换类型统计随之变化（PostgreSQL ${pgRules.body.stats.total} 条）`)
 
   const chRules = await call('/api/rules?type=clickhouse')
 
@@ -319,7 +319,7 @@ console.log('规则库维护')
 
   const tidbRules = await call('/api/rules?type=tidb')
 
-  ok(tidbRules.body.stats.total === 36, `TiDB 归入 MySQL 规则库（${tidbRules.body.stats.total} 条）`)
+  ok(tidbRules.body.stats.total === 38, `TiDB 归入 MySQL 规则库（${tidbRules.body.stats.total} 条）`)
 
   const off = await call('/api/rules', { method: 'POST', body: JSON.stringify({ id: 'MYSQL-DUR-01', enabled: false }) })
 
@@ -355,6 +355,15 @@ console.log('报告模板')
   ok(list.body.templates.some((item) => item.key === 'html' && item.body.includes('{{content}}')), '默认 HTML 模板带正文占位')
   ok(list.body.presets?.length === 5, '内置五套交付风格')
   ok(list.body.preset === 'classic', '默认经典风格')
+
+  const preview = await call('/api/templates/preview?preset=enterprise')
+
+  ok(preview.status === 200 && preview.body.preset === 'enterprise', '可以按风格生成模板预览')
+  ok(preview.body.html.includes('签署确认') && preview.body.html.includes('演示数据'), '预览使用真实模板和演示巡检数据')
+
+  const afterPreview = await call('/api/templates')
+
+  ok(afterPreview.body.preset === 'classic', '生成预览不会切换当前模板')
 
   const saved = await call('/api/templates', {
     method: 'POST',

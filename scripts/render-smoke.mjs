@@ -84,6 +84,10 @@ const ruleSample = {
 
 let rulePosts = 0
 let jobPolls = 0
+const templatePosts = []
+let failNextPreview = false
+let deferNextPreview = false
+let resolveTemplatePreview = null
 
 const jobSteps = [
   { label: '连接数据库', status: 'done', ms: 180 },
@@ -127,7 +131,25 @@ const routes = {
     ],
     preset: 'classic',
   }),
-  'POST api/templates': () => ({ ok: true, template: { key: 'markdown', customized: true } }),
+  'GET api/templates/preview?preset=enterprise': () => {
+    if (failNextPreview) {
+      failNextPreview = false
+      throw new Error('模拟预览失败')
+    }
+
+    const body = { preset: 'enterprise', label: '企业交付', html: '<!doctype html><html><body><h1>企业交付演示报告</h1></body></html>' }
+
+    if (deferNextPreview) {
+      deferNextPreview = false
+      return new Promise((resolve) => { resolveTemplatePreview = () => resolve(body) })
+    }
+
+    return body
+  },
+  'POST api/templates': (payload) => {
+    templatePosts.push(payload)
+    return { ok: true, template: { key: 'markdown', customized: true } }
+  },
   'GET api/schedules': () => ({
     schedules: [
       { id: 'sch_1', name: '订单中心每日巡检', sourceId: demoResult.sourceId, sourceName: '订单中心 · 生产', sourceType: 'mysql', enabled: true, mode: 'daily', time: '09:00', weekdays: [1], intervalMinutes: 60, persist: true, catchUp: false, nextRunAt: Date.now() + 3_600_000, lastRunAt: Date.now() - 86_400_000, lastStatus: 'success', lastScore: 63, lastError: null, runCount: 12, running: false },
@@ -164,6 +186,7 @@ globalThis.HTMLElement = dom.window.HTMLElement
 globalThis.Element = dom.window.Element
 globalThis.Node = dom.window.Node
 globalThis.getComputedStyle = dom.window.getComputedStyle
+dom.window.confirm = () => true
 
 dom.window.fetch = async (url, init) => {
   const path = String(url).replace('http://localhost/dbcheck/', '')
@@ -348,6 +371,7 @@ check(Boolean(container.querySelector('.db-ring-center b')), '总览显示评分
 check(container.querySelector('.db-ring-center b')?.textContent === String(demoResult.score), `评分与结果一致（${demoResult.score}）`)
 check(container.querySelectorAll('.db-dim').length === 5, '五个维度条')
 check(container.querySelectorAll('.db-metric').length === 6, '六个关键指标')
+check(container.textContent.includes('磁盘剩余'), '关键指标含磁盘剩余')
 check(container.querySelectorAll('.db-risk-tile').length === 4, '风险分布四档')
 
 console.log('切换视图')
@@ -380,6 +404,11 @@ check(Boolean(container.querySelector('.db-chip-schedule')), '定时巡检记录
 await click(button(container, '数据源'))
 check(container.querySelectorAll('.db-demo').length === DEMO_SOURCES.length, `${DEMO_SOURCES.length} 个演示实例`)
 check(Boolean(button(container, '新增数据源')), '有新增数据源入口')
+
+await click(button(container, '新增数据源'))
+check(container.textContent.includes('磁盘挂载路径'), 'MySQL 数据源表单有磁盘挂载路径字段')
+await click(button(container, '取消'))
+check(!container.querySelector('.db-dialog'), '关闭数据源表单')
 
 const sourceSearch = container.querySelector('input[placeholder="搜名称、地址、类型"]')
 
@@ -427,7 +456,35 @@ await wait(120)
 check(Boolean(container.querySelector('.db-tpl-area')), '模板编辑器渲染')
 check(container.querySelectorAll('.db-tpl-tab').length === 3, '三套模板可切换')
 check(container.querySelectorAll('.db-tpl-preset').length === 5, '五套内置风格可选')
-check(Boolean(container.querySelector('.db-tpl-preset.is-active')), '当前风格带高亮')
+check(container.querySelectorAll('.db-tpl-preset.is-active').length === 1, '当前风格带高亮')
+check(container.querySelectorAll('.db-tpl-preset-preview').length === 5, '每套风格都有独立预览入口')
+
+await click(container.querySelector('button[aria-label="预览企业交付"]'))
+check(Boolean(container.querySelector('.db-dialog-template-preview')), '点击预览打开模板预览弹窗')
+check(container.querySelector('.db-dialog-template-preview iframe')?.getAttribute('srcdoc').includes('企业交付演示报告'), '预览展示对应风格的演示报告')
+check(container.querySelectorAll('.db-tpl-preset.is-active').length === 1 && !container.querySelector('.db-tpl-preset.is-active').textContent.includes('企业交付'), '只预览不会切换当前风格')
+
+await click(button(container, '使用这套模板'))
+await wait(120)
+check(templatePosts.some((payload) => payload?.includes('"preset":"enterprise"')), '预览弹窗可以提交使用这套模板')
+check(!container.querySelector('.db-dialog-template-preview'), '使用模板后关闭预览弹窗')
+
+failNextPreview = true
+await click(container.querySelector('button[aria-label="预览企业交付"]'))
+check(container.querySelector('.db-template-preview-error')?.textContent.includes('模拟预览失败'), '预览失败在弹窗内显示可恢复错误')
+await click(button(container, '重新预览'))
+await wait(120)
+check(Boolean(container.querySelector('.db-dialog-template-preview iframe')), '预览失败后可以重试成功')
+await click(container.querySelector('button[aria-label="关闭模板预览"]'))
+check(!container.querySelector('.db-dialog-template-preview'), '可以关闭模板预览')
+
+deferNextPreview = true
+await click(container.querySelector('button[aria-label="预览企业交付"]'))
+check(container.querySelector('.db-dialog-template-preview')?.textContent.includes('正在生成演示报告'), '预览生成中有加载反馈')
+await click(container.querySelector('button[aria-label="关闭模板预览"]'))
+resolveTemplatePreview?.()
+await wait(120)
+check(!container.querySelector('.db-dialog-template-preview'), '关闭后迟到的预览结果不会重新打开弹窗')
 
 console.log('定时巡检')
 

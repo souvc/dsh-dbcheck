@@ -54,7 +54,9 @@ console.log('演示数据 · MySQL')
   ok(result.findings.some((item) => item.title.includes('空密码')), '空密码账号被识别')
   ok(result.findings.some((item) => item.title.includes('双一')), '双一配置被识别')
   ok(result.metrics.length === 6, '关键指标 6 个')
-  ok(result.sections.length >= 6, '采集章节齐全')
+  ok(result.metrics.some((item) => item.label === '磁盘剩余'), '磁盘剩余指标卡出现')
+  ok(result.sections.some((item) => item.key === 'disk'), '磁盘与日志占用章节出现')
+  ok(result.sections.length >= 7, '采集章节齐全')
 
   const markdown = toMarkdown(result)
   const html = toHtml(result)
@@ -72,6 +74,8 @@ console.log('演示数据 · PostgreSQL')
   ok(result.findings.length >= 5, `命中风险项（${result.findings.length}）`)
   ok(result.findings.some((item) => item.title.includes('归档')), '未开归档被识别')
   ok(result.findings.some((item) => item.title.includes('膨胀')), '表膨胀被识别')
+  ok(result.metrics.some((item) => item.label === '磁盘剩余'), '磁盘剩余指标卡出现')
+  ok(result.sections.some((item) => item.key === 'disk'), '磁盘与 WAL 占用章节出现')
   ok(result.score > 0 && result.score < 100, `评分（${result.score} / ${result.gradeLabel}）`)
 }
 
@@ -127,6 +131,44 @@ console.log('演示数据 · 全部类型')
 
   ok(!tidb.findings.some((item) => item.ruleId === 'MYSQL-BUF-01'), 'TiDB 演示跳过 InnoDB 规则')
   ok(!kingbase.findings.some((item) => item.ruleId === 'PG-EOL-01'), 'KingbaseES 演示不套用社区 EOL')
+}
+
+console.log('磁盘余量规则')
+{
+  const base = demoContext('demo-mysql')
+
+  const lowDisk = runInspection({
+    type: 'mysql',
+    ctx: { ...base, volumes: { ...base.volumes, freePct: 6, freeBytes: 30 * 1024 ** 3 } },
+    source: { id: 'low', name: '低磁盘', type: 'mysql' },
+  })
+
+  ok(lowDisk.findings.some((item) => item.ruleId === 'MYSQL-DISK-01' && item.severity === 'high'), '磁盘余量 6% 触发高危')
+
+  const remote = runInspection({
+    type: 'mysql',
+    ctx: { ...base, volumes: { ...base.volumes, statfs: false, freePct: null } },
+    source: { id: 'remote', name: '远程库', type: 'mysql' },
+  })
+
+  ok(!remote.findings.some((item) => item.ruleId === 'MYSQL-DISK-01'), '远程库未采集到文件系统容量时不误报')
+
+  const bigBinlog = runInspection({
+    type: 'mysql',
+    ctx: { ...base, binlogBytes: 140 * 1024 ** 3 },
+    source: { id: 'bigbinlog', name: 'binlog 膨胀', type: 'mysql' },
+  })
+
+  ok(bigBinlog.findings.some((item) => item.ruleId === 'MYSQL-DISK-02'), 'binlog 超过数据量触发容量风险')
+
+  const pgBase = demoContext('demo-postgres')
+  const pgLow = runInspection({
+    type: 'postgres',
+    ctx: { ...pgBase, volumes: { ...pgBase.volumes, freePct: 12 } },
+    source: { id: 'pglow', name: '低磁盘', type: 'postgres' },
+  })
+
+  ok(pgLow.findings.some((item) => item.ruleId === 'PG-DISK-01' && item.severity === 'medium'), 'PG 磁盘余量 12% 触发中危')
 }
 
 console.log('MySQL 协议族产品分支')

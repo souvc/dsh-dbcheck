@@ -15,6 +15,7 @@
  *   GET    /dbcheck/api/report/:id.md|.html|.docx|.pdf → 下载报告
  *   GET    /dbcheck/api/rules?type=             → 规则清单（面板「规则库」用）
  *   GET    /dbcheck/api/templates               → 报告模板清单
+ *   GET    /dbcheck/api/templates/preview?preset= → 用演示数据预览指定风格
  *   POST   /dbcheck/api/templates               → 保存 / 恢复默认模板
  *   GET    /dbcheck/api/schedules               → 定时巡检计划
  *   POST   /dbcheck/api/schedules               → 新增 / 更新计划（含启停）
@@ -33,7 +34,7 @@ import { fileURLToPath } from 'node:url'
 
 import { uid } from './lib/util.js'
 import { runInspection } from './lib/engine.js'
-import { TEMPLATE_VARIABLES, reportDocx, reportHtml, reportMarkdown } from './lib/report.js'
+import { PRESET_MAP, TEMPLATE_VARIABLES, reportDocx, reportHtml, reportMarkdown } from './lib/report.js'
 import { htmlToPdf } from './lib/pdf.js'
 import { currentPreset, presetList, resetTemplate, saveTemplate, selectPreset, templateFor, templateList } from './lib/templateconfig.js'
 import { listSchedules, markScheduleRun, removeSchedule, startScheduler, upsertSchedule } from './lib/schedule.js'
@@ -658,6 +659,28 @@ async function route(ctx, req, res, url, rest) {
       'cache-control': 'no-store',
     })
     res.end(markdown)
+    return
+  }
+
+  if (rest === '/api/templates/preview') {
+    if (req.method !== 'GET') {
+      sendJson(res, 405, { error: '只支持 GET' })
+      return
+    }
+
+    const key = url.searchParams.get('preset') || currentPreset()
+    const preset = PRESET_MAP[key]
+
+    if (!preset) throw new Error('不支持的模板风格')
+
+    const source = DEMO_SOURCES[0]
+    const result = runInspection({ type: source.type, ctx: demoContext(source.id), source })
+
+    sendJson(res, 200, {
+      preset: key,
+      label: preset.label,
+      html: reportHtml(result, preset.templates.html),
+    })
     return
   }
 

@@ -179,7 +179,7 @@ function page(title, content, options = {}) {
     : ''
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN"${options.dark ? ' data-db-dark="1"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -231,7 +231,7 @@ const overviewFile = write('overview', '数据库巡检 · 总览', `<div style=
 
 /* ---- 2. 问题清单 / 数据源 / 详情（静态片段） ---- */
 
-const partial = (inner) => `<div class="db-root" style="height:auto"><style>${CSS}</style><div style="padding:18px 20px">${inner}</div></div>`
+const partial = (inner) => `<div class="db-root" style="height:auto"><style>${CSS}</style><div style="padding:18px 20px;width:100%">${inner}</div></div>`
 
 const findingsHtml = renderToStaticMarkup(React.createElement(Findings, {
   findings: result.findings,

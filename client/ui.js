@@ -391,10 +391,370 @@
       )
     }
 
-    /* ================= 小组件 ================= */
+    /* ================= 通用组件 ================= */
 
     /**
-     * 等级/风险徽标
+     * 宿主明暗档探测：读宿主背景 token 的亮度，写到 :root[data-db-dark]，样式表据此换一套 token
+     * @param {string} value 颜色值
+     * @returns {boolean|null} 是否深色（判不出来给 null）
+     */
+    function isDarkColor(value) {
+      const text = String(value ?? '').trim()
+
+      if (!text || text === 'transparent') return null
+
+      let r
+      let g
+      let b
+
+      const hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+
+      if (hex) {
+        let digits = hex[1]
+
+        if (digits.length === 3) digits = digits.split('').map((char) => char + char).join('')
+
+        r = parseInt(digits.slice(0, 2), 16)
+        g = parseInt(digits.slice(2, 4), 16)
+        b = parseInt(digits.slice(4, 6), 16)
+      } else {
+        const rgb = text.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/)
+
+        if (!rgb) return null
+        if (rgb[4] !== undefined && Number(rgb[4]) === 0) return null
+
+        r = Number(rgb[1])
+        g = Number(rgb[2])
+        b = Number(rgb[3])
+      }
+
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.45
+    }
+
+    /**
+     * 同步宿主明暗档（跟实际渲染出来的背景走，不看 color-scheme）
+     */
+    function syncTheme() {
+      if (typeof document === 'undefined') return
+
+      const root = getComputedStyle(document.documentElement)
+      let dark = isDarkColor(root.getPropertyValue('--dsw-alias-bg-base'))
+
+      if (dark === null && document.body) dark = isDarkColor(getComputedStyle(document.body).backgroundColor)
+      if (dark === null) dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
+
+      document.documentElement.dataset.dbDark = dark ? '1' : '0'
+    }
+
+    /**
+     * 页面容器：卡片之间统一 16px 间距
+     * @param {{children?: any, className?: string}} props 参数
+     * @returns {object} 容器
+     */
+    function Page(props) {
+      return h('div', { className: `db-page ${props.className ?? ''}`.trim() }, props.children)
+    }
+
+    /**
+     * 卡片：1px 边框 + 2px 圆角，标题条高 48
+     * @param {{title?: string, sub?: string, extra?: any, flush?: boolean, className?: string, style?: object, children?: any}} props 参数
+     * @returns {object} 卡片
+     */
+    function Card(props) {
+      const hasHead = Boolean(props.title || props.extra)
+
+      return h(
+        'section',
+        { className: `db-card ${props.className ?? ''}`.trim(), style: props.style },
+        hasHead
+          ? h(
+            'div',
+            { className: 'db-card-head' },
+            h(
+              'div',
+              { className: 'db-card-heading' },
+              props.title ? h('h3', null, props.title) : null,
+              props.sub ? h('span', { className: 'db-card-sub' }, props.sub) : null,
+            ),
+            props.extra ? h('div', { className: 'db-card-extra' }, props.extra) : null,
+          )
+          : null,
+        h('div', { className: `db-card-body${props.flush ? ' is-flush' : ''}` }, props.children),
+      )
+    }
+
+    /**
+     * 指标卡行
+     * @param {{children?: any}} props 参数
+     * @returns {object} 栅格
+     */
+    function Stats(props) {
+      return h('div', { className: 'db-stats' }, props.children)
+    }
+
+    /**
+     * 指标卡：12px 标签 + 26px 数值 + 一句补充
+     * @param {{label: string, value: any, foot?: any, icon?: string, tone?: string, valueStyle?: object, onClick?: Function, title?: string}} props 参数
+     * @returns {object} 指标卡
+     */
+    function Stat(props) {
+      const inner = [
+        h(
+          'div',
+          { className: 'db-stat-top', key: 'top' },
+          h('span', { className: 'db-stat-label', title: typeof props.label === 'string' ? props.label : undefined }, props.label),
+          props.icon
+            ? h(
+              'span',
+              {
+                className: 'db-stat-icon',
+                style: { '--db-chip': props.tone ? `var(--db-hue-${props.tone})` : 'var(--db-brand)' },
+              },
+              h(Icon, { name: props.icon, size: 15 }),
+            )
+            : null,
+        ),
+        h('div', { className: 'db-stat-value', key: 'value', style: props.valueStyle }, props.value),
+        props.foot ? h('div', { className: 'db-stat-foot', key: 'foot' }, props.foot) : null,
+      ]
+
+      return props.onClick
+        ? h('button', { type: 'button', className: 'db-stat is-click', onClick: props.onClick, title: props.title }, inner)
+        : h('section', { className: 'db-stat' }, inner)
+    }
+
+    /**
+     * 查询卡里的字段：标签在左、控件在右
+     * @param {{label: string, required?: boolean, className?: string, children?: any}} props 参数
+     * @returns {object} 字段
+     */
+    function Field(props) {
+      return h(
+        'label',
+        { className: `db-field ${props.className ?? ''}`.trim() },
+        h('span', { className: 'db-field-label' }, props.label, props.required ? h('em', null, '*') : null),
+        props.children,
+      )
+    }
+
+    /**
+     * 查询卡：4 列栅格 + 底部操作条
+     * @param {{children?: any, onReset?: Function, hint?: string, actions?: any}} props 参数
+     * @returns {object} 查询卡
+     */
+    function FilterBar(props) {
+      return h(
+        'div',
+        { className: 'db-filters' },
+        h('div', { className: 'db-filters-grid' }, props.children),
+        h(
+          'div',
+          { className: 'db-filters-foot' },
+          h(
+            'div',
+            { className: 'db-filters-btns' },
+            h('button', { type: 'button', className: 'db-btn', disabled: !props.onReset, onClick: props.onReset }, h(Icon, { name: 'refresh', size: 13 }), '重置'),
+            props.actions ?? null,
+          ),
+          props.hint ? h('span', { className: 'db-filters-hint' }, props.hint) : null,
+        ),
+      )
+    }
+
+    /**
+     * 表格工具条：#fafafa 底，左侧主操作、右侧工具
+     * @param {{left?: any, right?: any}} props 参数
+     * @returns {object} 工具条
+     */
+    function Toolbar(props) {
+      return h(
+        'div',
+        { className: 'db-toolbar' },
+        h('div', { className: 'db-toolbar-left' }, props.left ?? null),
+        h('div', { className: 'db-toolbar-right' }, props.right ?? null),
+      )
+    }
+
+    /**
+     * 状态标签条：带数量的下划线页签
+     * @param {{value: string, items: Array<object>, onChange: Function}} props 参数
+     * @returns {object} 页签
+     */
+    function StatusTabs(props) {
+      const items = props.items ?? []
+
+      return h(
+        'div',
+        { className: 'db-tabs', role: 'tablist' },
+        items.map((item) => {
+          const key = String(item.key ?? item.value)
+          const on = String(props.value) === key
+
+          return h(
+            'button',
+            {
+              type: 'button',
+              key,
+              role: 'tab',
+              'aria-selected': String(on),
+              className: `db-tab${on ? ' is-active' : ''}`,
+              onClick: () => props.onChange?.(key),
+            },
+            h('span', { className: 'db-tab-label' }, item.label),
+            item.count === undefined || item.count === null ? null : h('span', { className: 'db-tab-count' }, item.count),
+          )
+        }),
+      )
+    }
+
+    /**
+     * 表格：bordered + fixed 列宽 + 一列一字段
+     * @param {{columns: Array<object>, rows: Array<object>, rowKey?: Function, onRow?: Function, empty?: any, className?: string}} props 参数
+     * @returns {object} 表格
+     */
+    function Table(props) {
+      const columns = props.columns ?? []
+      const rows = props.rows ?? []
+      const minWidth = columns.reduce((sum, column) => sum + (Number(column.width) || 0), 0)
+
+      if (!rows.length) {
+        return props.empty ?? h(Empty, {
+          icon: props.emptyIcon ?? 'search',
+          title: props.emptyTitle ?? '没有数据',
+          desc: props.emptyDesc ?? '',
+        })
+      }
+
+      return h(
+        'div',
+        { className: `db-table-wrap ${props.className ?? ''}`.trim() },
+        h(
+          'table',
+          { className: 'db-table', style: minWidth ? { minWidth } : undefined },
+          h('colgroup', null, columns.map((column, index) => h('col', { key: index, style: column.width ? { width: column.width } : undefined }))),
+          h(
+            'thead',
+            null,
+            h('tr', null, columns.map((column, index) => h(
+              'th',
+              { key: index, className: column.align === 'right' ? 'is-right' : undefined },
+              column.title,
+            ))),
+          ),
+          h(
+            'tbody',
+            null,
+            rows.map((row, rowIndex) => h(
+              'tr',
+              {
+                key: props.rowKey ? props.rowKey(row, rowIndex) : (row.id ?? rowIndex),
+                className: [props.onRow ? 'is-click' : '', props.rowClass ? props.rowClass(row) : ''].join(' ').trim() || undefined,
+                onClick: props.onRow ? () => props.onRow(row) : undefined,
+              },
+              columns.map((column, cellIndex) => h(
+                'td',
+                {
+                  key: cellIndex,
+                  className: [column.align === 'right' ? 'is-right' : '', column.className ?? ''].join(' ').trim() || undefined,
+                },
+                column.render ? column.render(row, rowIndex) : row[column.key],
+              )),
+            )),
+          ),
+        ),
+      )
+    }
+
+    /**
+     * 分页条：共 N 条 + 每页条数 + 页码
+     * @param {{page: number, pageSize: number, total: number, onChange: Function, onSize?: Function}} props 参数
+     * @returns {object} 分页
+     */
+    function Pager(props) {
+      const total = props.total ?? 0
+      const size = props.pageSize ?? 10
+      const pages = Math.max(1, Math.ceil(total / size))
+      const page = Math.min(Math.max(1, props.page ?? 1), pages)
+      const numbers = []
+
+      if (pages <= 7) {
+        for (let index = 1; index <= pages; index += 1) numbers.push(index)
+      } else {
+        const start = Math.max(2, Math.min(page - 1, pages - 4))
+        const end = Math.min(pages - 1, Math.max(page + 1, 5))
+
+        numbers.push(1)
+        if (start > 2) numbers.push('…')
+        for (let index = start; index <= end; index += 1) numbers.push(index)
+        if (end < pages - 1) numbers.push('…')
+        numbers.push(pages)
+      }
+
+      return h(
+        'div',
+        { className: 'db-pager' },
+        h('div', { className: 'db-pager-info' }, '共 ', h('b', null, total), ' 条'),
+        h(
+          'div',
+          { className: 'db-pager-right' },
+          props.onSize
+            ? h(
+              'label',
+              { className: 'db-pager-size' },
+              '每页',
+              h(
+                'select',
+                { value: size, onChange: (event) => props.onSize(Number(event.target.value)) },
+                [10, 20, 50].map((value) => h('option', { key: value, value }, value)),
+              ),
+              '条',
+            )
+            : h('span', { className: 'db-pager-size' }, `每页 ${size} 条`),
+          h(
+            'div',
+            { className: 'db-pager-pages' },
+            h(
+              'button',
+              { type: 'button', className: 'db-pager-num', disabled: page <= 1, onClick: () => props.onChange(page - 1), 'aria-label': '上一页' },
+              h(Icon, { name: 'left', size: 12 }),
+            ),
+            numbers.map((number, index) => (number === '…'
+              ? h('span', { key: `gap-${index}`, className: 'db-pager-num is-gap' }, '···')
+              : h(
+                'button',
+                { key: number, type: 'button', className: `db-pager-num${number === page ? ' is-active' : ''}`, onClick: () => props.onChange(number) },
+                number,
+              ))),
+            h(
+              'button',
+              { type: 'button', className: 'db-pager-num', disabled: page >= pages, onClick: () => props.onChange(page + 1), 'aria-label': '下一页' },
+              h(Icon, { name: 'right', size: 12 }),
+            ),
+          ),
+        ),
+      )
+    }
+
+    /**
+     * 状态文字：圆点 + 中性文字
+     * @param {{tone?: string, children?: any}} props 参数
+     * @returns {object} 状态
+     */
+    function Status(props) {
+      return h('span', { className: 'db-status' }, h('i', { className: `db-status-dot db-dot-${props.tone ?? 'ok'}` }), props.children)
+    }
+
+    /**
+     * 小标签
+     * @param {{tone?: string, title?: string, children?: any}} props 参数
+     * @returns {object} 标签
+     */
+    function Pill(props) {
+      return h('span', { className: `db-pill db-tone-${props.tone ?? 'info'}`, title: props.title }, props.children)
+    }
+
+    /**
+     * 等级/风险徽标（浅底 + 同色字）
      * @param {{tone: string, children?: any}} props 参数
      * @returns {object} 徽标
      */
@@ -403,7 +763,7 @@
     }
 
     /**
-     * 健康评分环
+     * 健康评分环（纯色描边，不用渐变）
      * @param {{score: number, grade: string, label: string}} props 参数
      * @returns {object} 组件
      */
@@ -429,31 +789,20 @@
           h(
             'svg',
             { width: 136, height: 136, viewBox: '0 0 136 136' },
-          h(
-            'defs',
-            null,
-            h(
-              'linearGradient',
-              { id: 'db-ring-grad', x1: '12', y1: '10', x2: '124', y2: '126', gradientUnits: 'userSpaceOnUse' },
-              h('stop', { offset: '0%', stopColor: 'var(--db-accent)' }),
-              h('stop', { offset: '100%', stopColor: 'var(--db-accent-2)' }),
-            ),
+            h('circle', { cx: 68, cy: 68, r: radius, fill: 'none', stroke: 'var(--db-split)', strokeWidth: 8 }),
+            h('circle', {
+              cx: 68,
+              cy: 68,
+              r: radius,
+              fill: 'none',
+              stroke: 'var(--db-grade)',
+              strokeWidth: 8,
+              strokeDasharray: `${circumference} ${circumference}`,
+              strokeDashoffset: offset,
+              transform: 'rotate(-90 68 68)',
+              style: { transition: 'stroke-dashoffset 900ms cubic-bezier(.22,.61,.36,1)' },
+            }),
           ),
-          h('circle', { cx: 68, cy: 68, r: radius, fill: 'none', stroke: 'var(--db-track)', strokeWidth: 10 }),
-          h('circle', {
-            cx: 68,
-            cy: 68,
-            r: radius,
-            fill: 'none',
-            stroke: 'url(#db-ring-grad)',
-            strokeWidth: 10,
-            strokeLinecap: 'round',
-            strokeDasharray: `${circumference} ${circumference}`,
-            strokeDashoffset: offset,
-            transform: 'rotate(-90 68 68)',
-            style: { transition: 'stroke-dashoffset 900ms cubic-bezier(.22,.61,.36,1)' },
-          }),
-        ),
           h(
             'div',
             { className: 'db-ring-center' },
@@ -474,9 +823,9 @@
       return h(
         'div',
         { className: 'db-empty' },
-        h('div', { className: 'db-empty-icon' }, h(Icon, { name: props.icon ?? 'database', size: 26 })),
+        h('div', { className: 'db-empty-icon' }, h(Icon, { name: props.icon ?? 'database', size: 20 })),
         h('h3', null, props.title),
-        h('p', null, props.desc),
+        props.desc ? h('p', null, props.desc) : null,
         props.children ? h('div', { className: 'db-empty-actions' }, props.children) : null,
       )
     }
@@ -488,8 +837,8 @@
      */
     function SearchBox(props) {
       return h(
-        'label',
-        { className: `db-search ${props.className ?? ''}` },
+        'div',
+        { className: `db-search ${props.className ?? ''}`.trim() },
         h(Icon, { name: 'search', size: 14 }),
         h('input', {
           value: props.value,
@@ -500,7 +849,7 @@
     }
 
     /**
-     * 键值行
+     * 键值块：两列网格
      * @param {{rows: Array<object>}} props 参数
      * @returns {object} 表格
      */
@@ -511,7 +860,7 @@
         props.rows.map((row) => h(
           'div',
           { className: 'db-kv-row', key: row.name },
-          h('span', null, row.name),
+          h('span', { title: row.name }, row.name),
           h('b', { title: row.value }, row.value),
         )),
       )
@@ -529,38 +878,69 @@
       const previous = props.runs.find((run) => run.id !== result.id && run.sourceId === result.sourceId)
       const delta = previous ? result.score - previous.score : null
       const top = result.findings.slice(0, 5)
+      const severityStats = ['high', 'medium', 'low', 'info']
 
       return h(
-        'div',
-        { className: 'db-overview' },
+        Page,
+        null,
+        h(
+          Stats,
+          null,
+          h(Stat, {
+            key: 'score',
+            label: '健康评分',
+            icon: 'shield',
+            tone: 'blue',
+            value: result.score,
+            foot: [
+              h(Tag, { key: 'grade', tone: result.grade }, result.gradeLabel),
+              delta === null
+                ? h('span', { key: 'delta', className: 'db-muted' }, '首次巡检')
+                : h('span', { key: 'delta', className: delta >= 0 ? 'db-up' : 'db-down' }, delta >= 0 ? `较上次 +${delta}` : `较上次 ${delta}`),
+            ],
+          }),
+          severityStats.map((severity) => h(Stat, {
+            key: severity,
+            label: `${severityLabel(severity)}项`,
+            icon: severity === 'high' ? 'alert' : severity === 'medium' ? 'bolt' : severity === 'low' ? 'info' : 'book',
+            tone: severity === 'high' ? 'rose' : severity === 'medium' ? 'amber' : severity === 'low' ? 'blue' : 'indigo',
+            value: result.counts[severity] ?? 0,
+            foot: `共 ${result.findings.length} 项风险`,
+            onClick: () => props.onNav('findings', { severity }),
+            title: `查看${severityLabel(severity)}清单`,
+          })),
+          h(Stat, {
+            key: 'duration',
+            label: '巡检耗时',
+            icon: 'timer',
+            tone: 'violet',
+            value: elapsed(result.durationMs),
+            foot: shortTime(result.finishedAt),
+          }),
+        ),
         h(
           'div',
-          { className: 'db-hero' },
+          { className: 'db-grid-hero' },
           h(
-            'section',
-            { className: 'db-card db-score-card' },
+            Card,
+            { title: '健康评分', sub: '按五维加权合成', className: 'db-score-card' },
             h(
               'div',
-              { className: 'db-score-head' },
-              h('div', null, h('span', { className: 'db-eyebrow' }, '健康评分'), h('div', { className: 'db-score-name', title: result.name }, result.name)),
-              h(Tag, { tone: result.grade }, result.gradeLabel),
+              { className: 'db-score-name', title: result.name },
+              result.name,
+              result.demo ? h('span', { className: 'db-demo-note' }, '演示') : null,
             ),
             h(ScoreRing, { score: result.score, grade: result.grade, label: result.gradeLabel }),
             h(
               'div',
               { className: 'db-score-meta' },
               h('span', null, TYPE_LABEL[result.type] ?? result.type, ' ', result.version || ''),
-              h('span', null, shortTime(result.finishedAt), ' · 耗时 ', elapsed(result.durationMs)),
-              delta === null
-                ? h('span', { className: 'db-muted' }, '首次巡检，暂无对比')
-                : h('span', { className: delta >= 0 ? 'db-up' : 'db-down' }, delta >= 0 ? `较上次 +${delta}` : `较上次 ${delta}`),
+              h('span', null, fullTime(result.finishedAt)),
             ),
-            result.demo ? h('div', { className: 'db-demo-note' }, '演示数据，非真实实例') : null,
           ),
           h(
-            'section',
-            { className: 'db-card db-dim-card' },
-            h('div', { className: 'db-card-head' }, h('h3', null, '维度得分'), h('span', { className: 'db-muted' }, '按权重合成总分')),
+            Card,
+            { title: '维度得分', sub: '条越长越健康', className: 'db-dim-card' },
             h(
               'div',
               { className: 'db-dims' },
@@ -572,7 +952,7 @@
                   'div',
                   { className: 'db-dim-bar' },
                   h('i', {
-                    className: `db-tone-${dimension.score >= 85 ? 'ok' : dimension.score >= 70 ? 'medium' : 'high'}`,
+                    className: `db-tone-${dimension.score >= 70 ? 'low' : dimension.score >= 55 ? 'medium' : 'high'}`,
                     style: { width: `${Math.max(3, dimension.score)}%` },
                   }),
                 ),
@@ -592,13 +972,12 @@
             ),
           ),
           h(
-            'section',
-            { className: 'db-card db-risk-card' },
-            h('div', { className: 'db-card-head' }, h('h3', null, '风险分布'), h('span', { className: 'db-muted' }, `共 ${result.findings.length} 项`)),
+            Card,
+            { title: '风险分布', sub: `共 ${result.findings.length} 项`, className: 'db-risk-card' },
             h(
               'div',
               { className: 'db-risk-bar' },
-              ['high', 'medium', 'low', 'info'].map((severity) => {
+              severityStats.map((severity) => {
                 const count = result.counts[severity] ?? 0
 
                 if (!count) return null
@@ -614,7 +993,7 @@
             h(
               'div',
               { className: 'db-risk-tiles' },
-              ['high', 'medium', 'low', 'info'].map((severity) => h(
+              severityStats.map((severity) => h(
                 'button',
                 {
                   type: 'button',
@@ -642,14 +1021,11 @@
           'div',
           { className: 'db-grid-2' },
           h(
-            'section',
-            { className: 'db-card' },
-            h(
-              'div',
-              { className: 'db-card-head' },
-              h('h3', null, '优先处理'),
-              h('button', { type: 'button', className: 'db-link', onClick: () => props.onNav('findings', { severity: 'all' }) }, '全部 ', result.findings.length, ' 项 ', h(Icon, { name: 'right', size: 13 })),
-            ),
+            Card,
+            {
+              title: '优先处理',
+              extra: h('button', { type: 'button', className: 'db-link', onClick: () => props.onNav('findings', { severity: 'all' }) }, `全部 ${result.findings.length} 项 `, h(Icon, { name: 'right', size: 12 })),
+            },
             top.length
               ? h(
                 'div',
@@ -657,7 +1033,7 @@
                 top.map((finding) => h(
                   'button',
                   { type: 'button', className: 'db-top-row', key: finding.id, onClick: () => props.onOpenFinding(finding) },
-                  h('i', { className: `db-tone-${SEV_TONE[finding.severity]}` }),
+                  h('i', { className: `db-sev-dot db-tone-${SEV_TONE[finding.severity]}` }),
                   h(
                     'span',
                     { className: 'db-top-main' },
@@ -670,9 +1046,8 @@
               : h('p', { className: 'db-muted db-pad' }, '没有风险项，保持现状。'),
           ),
           h(
-            'section',
-            { className: 'db-card db-metric-card' },
-            h('div', { className: 'db-card-head' }, h('h3', null, '关键指标'), h('span', { className: 'db-muted' }, '采集自当前实例')),
+            Card,
+            { title: '关键指标', sub: '采集自当前实例' },
             h(
               'div',
               { className: 'db-metrics' },
@@ -691,7 +1066,6 @@
               h('span', null, h('i', { className: 'db-dot db-tone-ok' }), '正常'),
               h('span', null, h('i', { className: 'db-dot db-tone-medium' }), '关注'),
               h('span', null, h('i', { className: 'db-dot db-tone-high' }), '异常'),
-              h('em', null, '指标值取自巡检时的实时采样'),
             ),
           ),
         ),
@@ -699,9 +1073,8 @@
           'div',
           { className: 'db-grid-2' },
           h(
-            'section',
-            { className: 'db-card' },
-            h('div', { className: 'db-card-head' }, h('h3', null, '实例信息'), h('span', { className: 'db-muted' }, result.host || '本地文件')),
+            Card,
+            { title: '实例信息', extra: h('span', { className: 'db-card-sub' }, result.host || '本地文件') },
             h(Kv, {
               rows: [
                 { name: '数据库', value: `${TYPE_LABEL[result.type] ?? result.type} ${result.version || ''}`.trim() },
@@ -714,19 +1087,18 @@
             }),
           ),
           h(
-            'section',
-            { className: 'db-card db-export-card' },
-            h('div', { className: 'db-card-head' }, h('h3', null, '把结果带走'), h('span', { className: 'db-muted' }, '报告含证据与修复 SQL')),
-            h('p', { className: 'db-card-desc' }, '导出后可以直接贴进工单或发给负责人；修复 SQL 只作参考，插件不会执行任何写操作。'),
+            Card,
+            { title: '把结果带走', sub: '报告含证据与修复 SQL' },
             h(
               'div',
               { className: 'db-export-actions' },
-              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('md') }, h(Icon, { name: 'download', size: 14 }), 'Markdown'),
-              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('docx') }, h(Icon, { name: 'download', size: 14 }), 'Word'),
-              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('pdf') }, h(Icon, { name: 'download', size: 14 }), 'PDF'),
-              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('html') }, h(Icon, { name: 'external', size: 14 }), 'HTML 报告'),
-              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('copy') }, h(Icon, { name: 'copy', size: 14 }), '复制结论'),
+              h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => props.onExport('pdf') }, h(Icon, { name: 'download', size: 13 }), 'PDF 报告'),
+              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('docx') }, h(Icon, { name: 'download', size: 13 }), 'Word'),
+              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('md') }, h(Icon, { name: 'download', size: 13 }), 'Markdown'),
+              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('html') }, h(Icon, { name: 'external', size: 13 }), 'HTML 报告'),
+              h('button', { type: 'button', className: 'db-btn', onClick: () => props.onExport('copy') }, h(Icon, { name: 'copy', size: 13 }), '复制结论'),
             ),
+            h('p', { className: 'db-tip' }, '导出后可以直接贴进工单或发给负责人；修复 SQL 只作参考，插件不执行任何写操作。'),
             result.warnings.length
               ? h('p', { className: 'db-warn-inline' }, `本次采集有 ${result.warnings.length} 条提示（权限或版本限制），可在「采集明细」查看。`)
               : null,
@@ -743,6 +1115,8 @@
      * @returns {object} 组件
      */
     function Findings(props) {
+      const [page, setPage] = useState(1)
+      const [size, setSize] = useState(10)
       const counts = useMemo(() => {
         const base = { all: props.findings.length, high: 0, medium: 0, low: 0, info: 0 }
 
@@ -752,94 +1126,131 @@
       }, [props.findings])
 
       const keyword = props.filters.q.trim().toLowerCase()
-      const list = props.findings.filter((finding) => {
-        if (props.filters.severity !== 'all' && finding.severity !== props.filters.severity) return false
-        if (props.filters.dim !== 'all' && finding.dimension !== props.filters.dim) return false
+      const list = props.findings
+        .filter((finding) => {
+          if (props.filters.severity !== 'all' && finding.severity !== props.filters.severity) return false
+          if (props.filters.dim !== 'all' && finding.dimension !== props.filters.dim) return false
 
-        if (!keyword) return true
+          if (!keyword) return true
 
-        return [finding.title, finding.detail, finding.evidence, finding.ruleId, finding.recommendation]
-          .join(' ')
-          .toLowerCase()
-          .includes(keyword)
-      })
+          return [finding.title, finding.detail, finding.evidence, finding.ruleId, finding.recommendation]
+            .join(' ')
+            .toLowerCase()
+            .includes(keyword)
+        })
+        .sort((left, right) => (SEVERITY_ORDER[left.severity] ?? 9) - (SEVERITY_ORDER[right.severity] ?? 9))
+
+      useEffect(() => {
+        setPage(1)
+      }, [props.filters.severity, props.filters.dim, props.filters.q])
+
+      const paged = list.slice((page - 1) * size, page * size)
+      const filtered = props.filters.severity !== 'all' || props.filters.dim !== 'all' || Boolean(props.filters.q.trim())
 
       return h(
-        'div',
-        { className: 'db-findings' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-toolbar' },
+          Stats,
+          null,
+          h(Stat, { key: 'all', label: '风险总数', icon: 'list', tone: 'blue', value: counts.all, foot: '本次巡检产出', onClick: () => props.onFilter({ severity: 'all' }) }),
+          h(Stat, { key: 'high', label: '高危', icon: 'alert', tone: 'rose', value: counts.high, foot: '建议 24 小时内处理', onClick: () => props.onFilter({ severity: 'high' }) }),
+          h(Stat, { key: 'medium', label: '中危', icon: 'bolt', tone: 'amber', value: counts.medium, foot: '排进本周计划', onClick: () => props.onFilter({ severity: 'medium' }) }),
+          h(Stat, { key: 'low', label: '低危', icon: 'info', tone: 'blue', value: counts.low, foot: '有空再优化', onClick: () => props.onFilter({ severity: 'low' }) }),
+          h(Stat, { key: 'info', label: '建议', icon: 'book', tone: 'indigo', value: counts.info, foot: '不扣分，可参考', onClick: () => props.onFilter({ severity: 'info' }) }),
+        ),
+        h(
+          FilterBar,
+          {
+            onReset: filtered ? () => props.onFilter({ severity: 'all', dim: 'all', q: '' }) : null,
+            hint: filtered ? `已筛选 · 命中 ${list.length} 项` : `共 ${props.findings.length} 项 · 点任意一行查看证据与修复 SQL`,
+          },
           h(
-            'div',
-            { className: 'db-seg' },
-            FILTERS.map(([key, label]) => h(
-              'button',
-              {
-                type: 'button',
-                key,
-                className: props.filters.severity === key ? 'is-active' : '',
-                onClick: () => props.onFilter({ severity: key }),
-              },
-              label,
-              h('i', null, counts[key] ?? 0),
-            )),
+            Field,
+            { label: '关键词', className: 'db-field-wide' },
+            h(SearchBox, { value: props.filters.q, placeholder: '标题 / 现象 / 规则编号', onChange: (value) => props.onFilter({ q: value }) }),
           ),
           h(
-            'div',
-            { className: 'db-search' },
-            h(Icon, { name: 'search', size: 14 }),
-            h('input', {
-              value: props.filters.q,
-              placeholder: '搜标题、现象、规则编号',
-              onChange: (event) => props.onFilter({ q: event.target.value }),
-            }),
+            Field,
+            { label: '风险等级' },
+            h(
+              'select',
+              { value: props.filters.severity, onChange: (event) => props.onFilter({ severity: event.target.value }) },
+              FILTERS.map(([key, label]) => h('option', { key, value: key }, label)),
+            ),
+          ),
+          h(
+            Field,
+            { label: '所属维度' },
+            h(
+              'select',
+              { value: props.filters.dim, onChange: (event) => props.onFilter({ dim: event.target.value }) },
+              h('option', { value: 'all' }, '全部维度'),
+              DIMENSIONS.map((dimension) => h('option', { key: dimension.key, value: dimension.key }, dimension.label)),
+            ),
           ),
         ),
         h(
-          'div',
-          { className: 'db-chips' },
-          h('button', { type: 'button', className: props.filters.dim === 'all' ? 'is-on' : '', onClick: () => props.onFilter({ dim: 'all' }) }, '全部维度'),
-          DIMENSIONS.map((dimension) => h(
-            'button',
+          Card,
+          { flush: true },
+          h(
+            Toolbar,
             {
-              type: 'button',
-              key: dimension.key,
-              className: props.filters.dim === dimension.key ? 'is-on' : '',
-              onClick: () => props.onFilter({ dim: dimension.key }),
+              left: h(StatusTabs, {
+                value: props.filters.severity,
+                onChange: (value) => props.onFilter({ severity: value }),
+                items: FILTERS.map(([key, label]) => ({ key, label, count: counts[key] ?? 0 })),
+              }),
+              right: h('span', { className: 'db-toolbar-count' }, `共 ${list.length} 项`),
             },
-            dimension.label,
-          )),
+          ),
+          h(Table, {
+            className: 'db-findings-table',
+            rows: paged,
+            rowKey: (finding) => finding.id,
+            onRow: (finding) => props.onOpen(finding),
+            emptyTitle: '没有匹配的风险项',
+            emptyDesc: '换个筛选条件，或清空关键词再试。',
+            emptyIcon: 'check',
+            columns: [
+              {
+                title: '等级',
+                width: 84,
+                render: (finding) => h(Tag, { tone: SEV_TONE[finding.severity] }, severityLabel(finding.severity)),
+              },
+              {
+                title: '问题',
+                render: (finding) => h(
+                  'div',
+                  { className: 'db-cell-stack' },
+                  h('b', { className: 'db-cell-title', title: finding.title }, finding.title),
+                  h('span', { className: 'db-cell-sub' }, finding.detail),
+                ),
+              },
+              { title: '维度', width: 84, render: (finding) => h('span', { className: 'db-muted' }, dimLabel(finding.dimension)) },
+              { title: '规则编号', width: 150, render: (finding) => h('code', { className: 'db-code' }, finding.ruleId) },
+              {
+                title: '依据',
+                width: 240,
+                render: (finding) => h('span', { className: 'db-cell-sub', title: finding.evidence || '' }, finding.evidence ? finding.evidence.split('\n')[0] : '—'),
+              },
+              {
+                title: '操作',
+                width: 76,
+                align: 'right',
+                render: (finding) => h('button', {
+                  type: 'button',
+                  className: 'db-link',
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    props.onOpen(finding)
+                  },
+                }, '详情'),
+              },
+            ],
+          }),
+          h(Pager, { page, pageSize: size, total: list.length, onChange: setPage, onSize: setSize }),
         ),
-        list.length
-          ? h(
-            'div',
-            { className: 'db-issue-list' },
-            list.map((finding) => h(
-              'button',
-              { type: 'button', key: finding.id, className: 'db-issue', onClick: () => props.onOpen(finding) },
-              h(
-                'span',
-                { className: 'db-issue-side' },
-                h(Tag, { tone: SEV_TONE[finding.severity] }, severityLabel(finding.severity)),
-              ),
-              h(
-                'span',
-                { className: 'db-issue-main' },
-                h('b', null, finding.title),
-                h('em', null, finding.detail),
-                finding.evidence ? h('code', null, finding.evidence.split('\n')[0]) : null,
-              ),
-              h(
-                'span',
-                { className: 'db-issue-meta' },
-                h('i', null, dimLabel(finding.dimension)),
-                h('small', null, finding.ruleId),
-              ),
-              h(Icon, { name: 'right', size: 15 }),
-            )),
-          )
-          : h(Empty, { icon: 'check', title: '没有匹配的风险项', desc: '换个筛选条件，或清空搜索关键词再试。' }),
       )
     }
 
@@ -951,19 +1362,23 @@
         .filter(Boolean)
 
       return h(
-        'div',
-        { className: 'db-facts' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-search-row' },
-          h(SearchBox, { value: keyword, placeholder: '搜章节、指标、表名、参数值', onChange: setKeyword }),
-          h('span', { className: 'db-muted' }, needle ? `匹配 ${sections.length} / ${props.result.sections.length} 个章节` : `共 ${props.result.sections.length} 个章节`),
+          FilterBar,
+          {
+            hint: needle ? `匹配 ${sections.length} / ${props.result.sections.length} 个章节` : `共 ${props.result.sections.length} 个章节 · 数据取自本次巡检快照`,
+          },
+          h(
+            Field,
+            { label: '关键词', className: 'db-field-wide' },
+            h(SearchBox, { value: keyword, placeholder: '搜章节、指标、表名、参数值', onChange: setKeyword }),
+          ),
         ),
         props.result.warnings.length
           ? h(
-            'section',
-            { className: 'db-card db-warn-card' },
-            h('div', { className: 'db-card-head' }, h('h3', null, h(Icon, { name: 'alert', size: 15 }), ' 采集提示'), h('span', { className: 'db-muted' }, `${props.result.warnings.length} 条`)),
+            Card,
+            { title: '采集提示', sub: `${props.result.warnings.length} 条`, className: 'db-warn-card' },
             h('ul', null, props.result.warnings.map((warning, index) => h('li', { key: index }, warning))),
           )
           : null,
@@ -977,37 +1392,41 @@
               h(
                 'button',
                 { type: 'button', className: 'db-chapter-head', onClick: () => props.onToggle(section.key) },
+                h(Icon, { name: open ? 'down' : 'right', size: 14 }),
                 h('h3', null, section.title),
                 h(
                   'span',
                   { className: 'db-muted' },
                   section.rows?.length ? `${section.rows.length} 项` : `${section.table?.rows?.length ?? 0} 行`,
                 ),
-                h(Icon, { name: open ? 'down' : 'right', size: 14 }),
               ),
               open
                 ? section.rows?.length
-                  ? h(Kv, { rows: section.rows })
+                  ? h('div', { className: 'db-chapter-body' }, h(Kv, { rows: section.rows }))
                   : section.table?.rows?.length
                     ? h(
                       'div',
-                      { className: 'db-table-wrap' },
+                      { className: 'db-chapter-body is-flush' },
                       h(
-                        'table',
-                        { className: 'db-table' },
-                        h('thead', null, h('tr', null, section.table.columns.map((column) => h('th', { key: column }, column)))),
+                        'div',
+                        { className: 'db-table-wrap' },
                         h(
-                          'tbody',
-                          null,
-                          section.table.rows.map((row, rowIndex) => h(
-                            'tr',
-                            { key: rowIndex },
-                            row.map((cell, cellIndex) => h('td', { key: cellIndex, title: String(cell ?? '') }, cell ?? '—')),
-                          )),
+                          'table',
+                          { className: 'db-table' },
+                          h('thead', null, h('tr', null, section.table.columns.map((column) => h('th', { key: column }, column)))),
+                          h(
+                            'tbody',
+                            null,
+                            section.table.rows.map((row, rowIndex) => h(
+                              'tr',
+                              { key: rowIndex },
+                              row.map((cell, cellIndex) => h('td', { key: cellIndex, title: String(cell ?? '') }, cell ?? '—')),
+                            )),
+                          ),
                         ),
                       ),
                     )
-                    : h('p', { className: 'db-muted db-pad' }, section.empty ?? '没有采集到数据。')
+                    : h('p', { className: 'db-muted db-chapter-body' }, section.empty ?? '没有采集到数据。')
                 : null,
             )
           })
@@ -1018,7 +1437,7 @@
     /* ================= 历史 ================= */
 
     /**
-     * 评分趋势
+     * 评分趋势（折线 + 面积 + 虚线网格）
      * @param {{runs: Array<object>}} props 参数
      * @returns {object} 组件
      */
@@ -1029,10 +1448,10 @@
         return h('div', { className: 'db-trend-empty' }, '再跑一次巡检，就能看到评分变化趋势。')
       }
 
-      const width = 640
-      const height = 140
-      const padX = 26
-      const padY = 18
+      const width = 720
+      const height = 158
+      const padX = 28
+      const padY = 20
       const step = (width - padX * 2) / (list.length - 1)
       const points = list.map((run, index) => {
         const x = padX + index * step
@@ -1056,17 +1475,17 @@
             x2: width - padX,
             y1: padY + (height - padY * 2) * (1 - value / 100),
             y2: padY + (height - padY * 2) * (1 - value / 100),
-            stroke: 'var(--db-border)',
+            stroke: 'var(--db-line)',
             strokeDasharray: '3 5',
             vectorEffect: 'non-scaling-stroke',
           })),
-          h('polygon', { points: area, fill: 'var(--db-accent-soft)' }),
-          h('polyline', { points: line, fill: 'none', stroke: 'var(--db-accent)', strokeWidth: 1.8, vectorEffect: 'non-scaling-stroke' }),
+          h('polygon', { points: area, fill: 'var(--db-brand-50)' }),
+          h('polyline', { points: line, fill: 'none', stroke: 'var(--db-brand)', strokeWidth: 1.8, vectorEffect: 'non-scaling-stroke' }),
           points.map((point) => h('circle', {
             key: point.run.id,
             cx: point.x,
             cy: point.y,
-            r: 3.4,
+            r: 3.2,
             className: `db-tone-${tone(point.run.score)}`,
             vectorEffect: 'non-scaling-stroke',
           })),
@@ -1075,7 +1494,7 @@
           'div',
           { className: 'db-trend-foot' },
           h('span', null, shortTime(list[0].finishedAt)),
-          h('span', null, `最低 ${Math.min(...list.map((run) => run.score))} · 最高 ${Math.max(...list.map((run) => run.score))}`),
+          h('span', null, `最低 ${Math.min(...list.map((run) => run.score))} · 最高 ${Math.max(...list.map((run) => run.score))} · 最近 ${list[list.length - 1].score}`),
           h('span', null, shortTime(list[list.length - 1].finishedAt)),
         ),
       )
@@ -1083,11 +1502,13 @@
 
     /**
      * 历史列表
-     * @param {{runs: Array<object>, onOpen: Function, onDelete: Function}} props 参数
+     * @param {{runs: Array<object>, trendRuns: Array<object>, onOpen: Function, onDelete: Function}} props 参数
      * @returns {object} 组件
      */
     function History(props) {
       const [keyword, setKeyword] = useState('')
+      const [page, setPage] = useState(1)
+      const [size, setSize] = useState(10)
       const trendRuns = props.trendRuns ?? props.runs
       const needle = keyword.trim().toLowerCase()
       const list = props.runs.filter((run) => {
@@ -1109,69 +1530,98 @@
           .toLowerCase()
           .includes(needle)
       })
+      const success = props.runs.filter((run) => run.status !== 'failed')
+      const scores = success.map((run) => run.score)
+      const average = scores.length ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : '—'
+      const best = scores.length ? Math.max(...scores) : '—'
+      const latest = success[0]
+      const paged = list.slice((page - 1) * size, page * size)
+
+      useEffect(() => {
+        setPage(1)
+      }, [keyword])
 
       if (!props.runs.length) {
         return h(Empty, { icon: 'clock', title: '还没有巡检记录', desc: '对任意数据源跑一次巡检，记录会保存在本机，方便对比。' })
       }
 
       return h(
-        'div',
-        { className: 'db-history' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-search-row' },
-          h(SearchBox, { value: keyword, placeholder: '搜实例名、类型、状态、时间', onChange: setKeyword }),
-          h('span', { className: 'db-muted' }, needle ? `匹配 ${list.length} / ${props.runs.length} 次` : `共 ${props.runs.length} 次记录`),
+          Stats,
+          null,
+          h(Stat, { key: 'total', label: '巡检次数', icon: 'clock', tone: 'blue', value: props.runs.length, foot: `定时 ${props.runs.filter((run) => run.trigger === 'schedule').length} 次` }),
+          h(Stat, { key: 'latest', label: '最近评分', icon: 'shield', tone: 'violet', value: latest ? latest.score : '—', foot: latest ? `${latest.gradeLabel} · ${shortTime(latest.finishedAt)}` : '暂无成功记录' }),
+          h(Stat, { key: 'avg', label: '平均评分', icon: 'grid', tone: 'sky', value: average, foot: `基于 ${scores.length} 次成功巡检` }),
+          h(Stat, { key: 'best', label: '最高评分', icon: 'check', tone: 'green', value: best, foot: scores.length ? `最低 ${Math.min(...scores)}` : '暂无' }),
+          h(Stat, { key: 'failed', label: '失败次数', icon: 'alert', tone: 'rose', value: props.runs.filter((run) => run.status === 'failed').length, foot: '失败记录可看日志' }),
         ),
         h(
-          'section',
-          { className: 'db-card' },
-          h('div', { className: 'db-card-head' }, h('h3', null, '评分趋势'), h('span', { className: 'db-muted' }, `最近 ${Math.min(trendRuns.length, 14)} 次`)),
+          FilterBar,
+          {
+            onReset: needle ? () => setKeyword('') : null,
+            hint: needle ? `匹配 ${list.length} / ${props.runs.length} 次` : `共 ${props.runs.length} 次记录 · 默认新到旧`,
+          },
+          h(
+            Field,
+            { label: '关键词', className: 'db-field-wide' },
+            h(SearchBox, { value: keyword, placeholder: '搜实例名、类型、状态、时间', onChange: setKeyword }),
+          ),
+        ),
+        h(
+          Card,
+          { title: '评分趋势', sub: `最近 ${Math.min(trendRuns.length, 14)} 次` },
           h(Trend, { runs: trendRuns }),
         ),
-        list.length
-          ? h(
-            'div',
-            { className: 'db-run-list' },
-            list.map((run) => {
-              const failed = run.status === 'failed'
-
-              return h(
-                'div',
-                { className: `db-run ${failed ? 'is-failed' : ''}`, key: run.id },
-                failed
-                  ? h('div', { className: 'db-run-score db-run-failed' }, h(Icon, { name: 'alert', size: 16 }))
-                  : h('div', { className: 'db-run-score db-grade-' + run.grade }, run.score),
-                h(
+        h(
+          Card,
+          { flush: true },
+          h(
+            Toolbar,
+            {
+              left: h('span', { className: 'db-toolbar-title' }, '巡检记录'),
+              right: h('span', { className: 'db-toolbar-count' }, `共 ${list.length} 条`),
+            },
+          ),
+          h(Table, {
+            className: 'db-history-table',
+            rows: paged,
+            rowKey: (run) => run.id,
+            onRow: (run) => props.onOpen(run),
+            emptyTitle: '没有匹配的巡检记录',
+            emptyDesc: '换个实例名、类型或日期再试。',
+            columns: [
+              { title: '巡检时间', width: 152, render: (run) => h('span', { className: 'db-num' }, fullTime(run.finishedAt)) },
+              {
+                title: '实例',
+                render: (run) => h(
                   'div',
-                  { className: 'db-run-main' },
-                  h('b', null, run.name, run.demo ? h('em', { className: 'db-demo-chip' }, '演示') : null, run.trigger === 'schedule' ? h('em', { className: 'db-demo-chip db-chip-schedule' }, '定时') : null),
-                  h('span', null, failed
-                    ? `${TYPE_LABEL[run.type] ?? run.type} · ${shortTime(run.finishedAt)} · ${run.error || '巡检失败'}`
-                    : `${TYPE_LABEL[run.type] ?? run.type} ${run.version || ''} · ${shortTime(run.finishedAt)} · ${elapsed(run.durationMs)}`),
+                  { className: 'db-cell-stack' },
+                  h('b', { className: 'db-cell-title' }, run.name, run.demo ? h('em', { className: 'db-demo-chip' }, '演示') : null, run.trigger === 'schedule' ? h('em', { className: 'db-demo-chip db-chip-schedule' }, '定时') : null),
+                  h('span', { className: 'db-cell-sub' }, run.status === 'failed' ? (run.error || '巡检失败') : `${elapsed(run.durationMs)} · ${run.summary || ''}`),
                 ),
-                h(
-                  'div',
-                  { className: 'db-run-counts' },
-                  failed
-                    ? h('em', { className: 'db-run-logcount' }, `${run.logCount ?? 0} 条日志`)
-                    : [
-                      h('em', { key: 'h', className: 'db-c-high' }, run.counts?.high ?? 0, ' 高危'),
-                      h('em', { key: 'm', className: 'db-c-medium' }, run.counts?.medium ?? 0, ' 中危'),
-                      h('em', { key: 'l', className: 'db-c-low' }, run.counts?.low ?? 0, ' 低危'),
-                    ],
+              },
+              { title: '类型', width: 96, render: (run) => h('span', { className: 'db-muted' }, TYPE_LABEL[run.type] ?? run.type) },
+              { title: '评分', width: 72, align: 'right', render: (run) => (run.status === 'failed' ? h('span', { className: 'db-muted' }, '—') : h('b', { className: 'db-num-strong' }, run.score)) },
+              { title: '等级', width: 88, render: (run) => h(Tag, { tone: run.status === 'failed' ? 'high' : run.grade }, run.status === 'failed' ? '失败' : run.gradeLabel) },
+              { title: '高危', width: 68, align: 'right', render: (run) => h('span', { className: 'db-num' }, run.counts?.high ?? 0) },
+              {
+                title: '操作',
+                width: 120,
+                align: 'right',
+                render: (run) => h(
+                  'span',
+                  { className: 'db-actions' },
+                  h('button', { type: 'button', className: 'db-link', onClick: (event) => { event.stopPropagation(); props.onOpen(run) } }, run.status === 'failed' ? '看日志' : '查看'),
+                  h('span', { className: 'db-sep' }),
+                  h('button', { type: 'button', className: 'db-link is-danger', onClick: (event) => { event.stopPropagation(); props.onDelete(run) } }, '删除'),
                 ),
-                h(Tag, { tone: failed ? 'high' : run.grade }, failed ? '失败' : run.gradeLabel),
-                h(
-                  'div',
-                  { className: 'db-run-actions' },
-                  h('button', { type: 'button', className: 'db-btn db-btn-xs', onClick: () => props.onOpen(run) }, failed ? '看日志' : '查看'),
-                  h('button', { type: 'button', className: 'db-icon-btn db-icon-btn-sm', title: '删除这条记录', onClick: () => props.onDelete(run) }, h(Icon, { name: 'trash', size: 13 })),
-                ),
-              )
-            }),
-          )
-          : h(Empty, { icon: 'search', title: '没有匹配的巡检记录', desc: '换个实例名、类型或日期再试，清空关键词可看全部记录。' }),
+              },
+            ],
+          }),
+          h(Pager, { page, pageSize: size, total: list.length, onChange: setPage, onSize: setSize }),
+        ),
       )
     }
 
@@ -1184,131 +1634,203 @@
      */
     function Sources(props) {
       const [keyword, setKeyword] = useState('')
+      const [typeFilter, setTypeFilter] = useState('all')
+      const [page, setPage] = useState(1)
+      const [size, setSize] = useState(10)
+      const [showAllDemos, setShowAllDemos] = useState(false)
       const needle = keyword.trim().toLowerCase()
-      const match = (item) => !needle || [
-        item.name,
-        item.type,
-        TYPE_LABEL[item.type] ?? '',
-        item.host,
-        item.port,
-        item.user,
-        item.database,
-        item.note,
-        item.demo ? '演示' : '',
-        item.host ? endpointOf(item) : '',
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(needle)
+      const match = (item) => {
+        if (typeFilter !== 'all' && item.type !== typeFilter) return false
+        if (!needle) return true
+
+        return [
+          item.name,
+          item.type,
+          TYPE_LABEL[item.type] ?? '',
+          item.host,
+          item.port,
+          item.user,
+          item.database,
+          item.note,
+          item.demo ? '演示' : '',
+          item.host ? endpointOf(item) : '',
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(needle)
+      }
       const filteredSources = props.sources.filter(match)
       const filteredDemos = props.demos.filter(match)
-      const noResult = Boolean(needle) && !filteredSources.length && !filteredDemos.length
+      const visibleDemos = showAllDemos ? filteredDemos : filteredDemos.slice(0, 10)
+      const noResult = Boolean(needle || typeFilter !== 'all') && !filteredSources.length && !filteredDemos.length
+      const driverCount = Object.values(props.drivers ?? {}).filter(Boolean).length
+      const driverTotal = Object.keys(props.drivers ?? {}).length
+      const scored = props.sources.filter((source) => source.lastScore !== null && source.lastScore !== undefined)
+      const average = scored.length ? Math.round(scored.reduce((sum, source) => sum + source.lastScore, 0) / scored.length) : '—'
+      const paged = filteredSources.slice((page - 1) * size, page * size)
+
+      useEffect(() => {
+        setPage(1)
+      }, [keyword, typeFilter])
 
       return h(
-        'div',
-        { className: 'db-sources' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-source-head' },
-          h('div', null, h('h3', null, '已配置数据源'), h('p', null, '连接信息只保存在本机，密码不会回传给浏览器。')),
+          Stats,
+          null,
+          h(Stat, { key: 'sources', label: '已配置数据源', icon: 'database', tone: 'blue', value: props.sources.length, foot: '连接信息只保存在本机' }),
+          h(Stat, { key: 'demo', label: '演示实例', icon: 'bolt', tone: 'violet', value: props.demos.length, foot: '不写历史，随便跑' }),
+          h(Stat, { key: 'drivers', label: '可用驱动', icon: 'check', tone: 'green', value: `${driverCount}/${driverTotal || '—'}`, foot: '缺失时在插件目录 npm install' }),
+          h(Stat, { key: 'avg', label: '平均评分', icon: 'shield', tone: 'sky', value: average, foot: `${scored.length} 个库跑过巡检` }),
+        ),
+        h(
+          FilterBar,
+          {
+            onReset: needle || typeFilter !== 'all' ? () => { setKeyword(''); setTypeFilter('all') } : null,
+            hint: needle || typeFilter !== 'all' ? `已筛选 · 命中 ${filteredSources.length} 个数据源` : '密码保存在 Host，不会回传给浏览器',
+            actions: h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => props.onAdd() }, h(Icon, { name: 'plus', size: 13 }), '新增数据源'),
+          },
           h(
-            'div',
-            { className: 'db-head-actions' },
-            h(SearchBox, { value: keyword, placeholder: '搜名称、地址、类型', onChange: setKeyword, className: 'db-search-sm' }),
-            h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => props.onAdd() }, h(Icon, { name: 'plus', size: 14 }), '新增数据源'),
+            Field,
+            { label: '关键词' },
+            h(SearchBox, { value: keyword, placeholder: '搜名称、地址、类型', onChange: setKeyword }),
+          ),
+          h(
+            Field,
+            { label: '数据库类型' },
+            h(
+              'select',
+              { value: typeFilter, onChange: (event) => setTypeFilter(event.target.value) },
+              h('option', { value: 'all' }, '全部类型'),
+              ENGINES.map((engine) => h('option', { key: engine.key, value: engine.key }, engine.label)),
+            ),
           ),
         ),
-        noResult
-          ? h(Empty, { icon: 'search', title: '没有匹配的数据源', desc: '换个名称、地址或数据库类型再试，清空关键词可看全部。' })
-          : h(
-            'div',
-            { className: 'db-sources-body' },
-            props.sources.length
-              ? filteredSources.length
-                ? h(
-                  'div',
-                  { className: 'db-source-grid' },
-                  filteredSources.map((source) => h(
-                    'div',
-                    { className: 'db-source', key: source.id },
-                    h(
-                      'div',
-                      { className: 'db-source-top' },
-                      h('span', { className: `db-type db-type-${TYPE_TONE[source.type] ?? 'mysql'}` }, typeIcon(source.type), TYPE_LABEL[source.type] ?? source.type),
-                      h('b', null, source.name),
-                      source.lastScore !== null && source.lastScore !== undefined
-                        ? h(Tag, { tone: 'custom' }, `${source.lastScore} 分 · ${source.lastGrade ?? ''}`)
-                        : null,
-                    ),
-                    h('div', { className: 'db-source-host' }, endpointOf(source)),
-                    h(
-                      'div',
-                      { className: 'db-source-meta' },
-                      source.type === 'sqlite' ? null : h('span', null, '账号 ', source.user || '—'),
-                      source.type === 'sqlite' ? null : h('span', null, '库 ', source.database || '—'),
-                      h('span', null, source.ssl ? 'SSL' : '直连'),
-                      h('span', null, source.lastRunAt ? `上次 ${shortTime(source.lastRunAt)}` : '未巡检'),
-                    ),
-                    source.note ? h('p', { className: 'db-source-note' }, source.note) : null,
-                    h(
-                      'div',
-                      { className: 'db-source-actions' },
-                      h('button', { type: 'button', className: 'db-btn db-btn-primary db-btn-sm', onClick: () => props.onRun(source.id) }, h(Icon, { name: 'play', size: 12 }), '巡检'),
-                      h('button', { type: 'button', className: 'db-btn db-btn-sm', onClick: () => props.onEdit(source) }, h(Icon, { name: 'edit', size: 12 }), '编辑'),
-                      h('button', { type: 'button', className: 'db-btn db-btn-sm', onClick: () => props.onTest(source), disabled: props.testing === source.id }, props.testing === source.id ? '测试中…' : '测试'),
-                      h('button', { type: 'button', className: 'db-icon-btn db-icon-btn-sm', title: '删除', onClick: () => props.onDelete(source) }, h(Icon, { name: 'trash', size: 13 })),
-                    ),
-                    props.testResults[source.id]
-                      ? h('div', { className: `db-test-result ${props.testResults[source.id].ok ? 'is-ok' : 'is-bad'}` }, props.testResults[source.id].message)
-                      : null,
-                  )),
-                )
-                : h('p', { className: 'db-search-empty' }, '已配置数据源中没有匹配项。')
-              : needle
-                ? null
-                : h(Empty, {
-                  icon: 'database',
-                  title: '还没有数据源',
-                  desc: '添加一个数据库连接（MySQL / PostgreSQL / SQLite / ClickHouse / Redis 等 23 种），巡检时只会执行只读查询。',
-                  children: h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => props.onAdd() }, h(Icon, { name: 'plus', size: 14 }), '新增数据源'),
-                }),
-            h(
-              'div',
-              { className: 'db-source-head db-source-head-sub' },
-              h('div', null, h('h3', null, '演示实例'), h('p', null, '不想连真库时，先看看完整效果；演示数据不会写入历史。')),
-              needle ? h('span', { className: 'db-muted' }, `匹配 ${filteredDemos.length} / ${props.demos.length} 个`) : null,
-            ),
-            filteredDemos.length
-              ? h(
-                'div',
-                { className: 'db-demo-grid' },
-                filteredDemos.map((demo) => h(
-                  'button',
-                  { type: 'button', className: 'db-demo', key: demo.id, onClick: () => props.onRun(demo.id) },
-                  h('span', { className: `db-type db-type-${TYPE_TONE[demo.type] ?? 'mysql'}` }, typeIcon(demo.type), TYPE_LABEL[demo.type] ?? demo.type),
-                  h('b', null, demo.name.replace('演示 · ', '')),
-                  h('em', null, `${demo.host}${demo.port ? `:${demo.port}` : ''}`),
-                  h('span', { className: 'db-demo-go' }, '跑一遍 ', h(Icon, { name: 'play', size: 11 })),
-                )),
-              )
-              : h('p', { className: 'db-search-empty' }, '演示实例中没有匹配项。'),
-            h(
-              'div',
-              { className: 'db-driver-strip' },
-              h('span', null, '驱动状态'),
-              h('i', { className: props.drivers.mysql ? 'is-ok' : 'is-bad' }, 'mysql2'),
-              h('i', { className: props.drivers.pg ? 'is-ok' : 'is-bad' }, 'pg'),
-              h('i', { className: props.drivers.sqlite ? 'is-ok' : 'is-bad' }, 'node:sqlite'),
-              h('i', { className: props.drivers.clickhouse ? 'is-ok' : 'is-bad' }, 'clickhouse · fetch'),
-              h('i', { className: props.drivers.redis ? 'is-ok' : 'is-bad' }, 'redis · net'),
-              h('i', { className: props.drivers.oracledb ? 'is-ok' : 'is-bad' }, 'oracledb'),
-              h('i', { className: props.drivers.mssql ? 'is-ok' : 'is-bad' }, 'mssql'),
-              h('i', { className: props.drivers.mongodb ? 'is-ok' : 'is-bad' }, 'mongodb'),
-              h('i', { className: props.drivers.dmdb ? 'is-ok' : 'is-bad' }, 'dmdb'),
-              h('i', { className: props.drivers.ibm_db ? 'is-ok' : 'is-bad' }, 'ibm_db'),
-              h('em', null, '缺失时在该插件目录执行 npm install 后重启 Harness'),
-            ),
+        h(
+          Card,
+          { flush: true },
+          h(
+            Toolbar,
+            {
+              left: h('span', { className: 'db-toolbar-title' }, '数据源列表'),
+              right: h('span', { className: 'db-toolbar-count' }, `共 ${filteredSources.length} 个`),
+            },
           ),
+          noResult
+            ? h(Empty, { icon: 'search', title: '没有匹配的数据源', desc: '换个名称、地址或数据库类型再试，清空条件可看全部。' })
+            : props.sources.length
+              ? h(Table, {
+                rows: paged,
+                rowKey: (source) => source.id,
+                emptyTitle: '没有匹配的数据源',
+                emptyDesc: '清空筛选条件再试。',
+                columns: [
+                  {
+                    title: '名称',
+                    render: (source) => h('div', { className: 'db-cell-stack' }, h('b', { className: 'db-cell-title' }, source.name), h('span', { className: 'db-cell-sub' }, source.note || '未填写备注')),
+                  },
+                  {
+                    title: '类型',
+                    width: 108,
+                    render: (source) => h('span', { className: `db-type db-type-${TYPE_TONE[source.type] ?? 'mysql'}` }, typeIcon(source.type), TYPE_SHORT[source.type] ?? TYPE_LABEL[source.type] ?? source.type),
+                  },
+                  { title: '地址', width: 190, render: (source) => h('span', { className: 'db-num' }, endpointOf(source)) },
+                  { title: '账号', width: 120, render: (source) => h('span', { className: 'db-muted' }, source.type === 'sqlite' ? '—' : (source.user || '—')) },
+                  { title: '默认库', width: 130, render: (source) => h('span', { className: 'db-muted', title: source.database || '' }, source.database || '—') },
+                  { title: '上次巡检', width: 124, render: (source) => h('span', { className: 'db-muted' }, source.lastRunAt ? shortTime(source.lastRunAt) : '未巡检') },
+                  {
+                    title: '评分',
+                    width: 100,
+                    align: 'right',
+                    render: (source) => (source.lastScore === null || source.lastScore === undefined
+                      ? h('span', { className: 'db-muted' }, '—')
+                      : h(Tag, { tone: source.lastGrade ?? 'info' }, `${source.lastScore} 分`)),
+                  },
+                  {
+                    title: '操作',
+                    width: 190,
+                    align: 'right',
+                    render: (source) => h(
+                      'span',
+                      { className: 'db-actions' },
+                      h('button', { type: 'button', className: 'db-link', onClick: () => props.onRun(source.id) }, '巡检'),
+                      h('span', { className: 'db-sep' }),
+                      h('button', { type: 'button', className: 'db-link', onClick: () => props.onTest(source), disabled: props.testing === source.id }, props.testing === source.id ? '测试中' : '测试'),
+                      h('span', { className: 'db-sep' }),
+                      h('button', { type: 'button', className: 'db-link', onClick: () => props.onEdit(source) }, '编辑'),
+                      h('span', { className: 'db-sep' }),
+                      h('button', { type: 'button', className: 'db-link is-danger', onClick: () => props.onDelete(source) }, '删除'),
+                    ),
+                  },
+                ],
+              })
+              : h(Empty, {
+                icon: 'database',
+                title: '还没有数据源',
+                desc: '添加一个数据库连接（MySQL / PostgreSQL / SQLite / ClickHouse / Redis 等 23 种），巡检时只会执行只读查询。',
+                children: h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => props.onAdd() }, h(Icon, { name: 'plus', size: 13 }), '新增数据源'),
+              }),
+          h(Pager, { page, pageSize: size, total: filteredSources.length, onChange: setPage, onSize: setSize }),
+        ),
+        props.testing || Object.keys(props.testResults ?? {}).length
+          ? h(
+            Card,
+            { title: '连接测试结果', sub: '只保留最近一次' },
+            h('div', { className: 'db-test-list' }, Object.entries(props.testResults ?? {}).map(([id, item]) => h(
+              'div',
+              { className: `db-test-result ${item.ok ? 'is-ok' : 'is-bad'}`, key: id },
+              h(Icon, { name: item.ok ? 'check' : 'alert', size: 13 }),
+              h('b', null, props.sources.find((source) => source.id === id)?.name ?? id),
+              h('span', null, item.message),
+            ))),
+          )
+          : null,
+        h(
+          Card,
+          { title: '演示实例', sub: '不想连真库时先看效果，演示数据不写入历史' },
+          filteredDemos.length
+            ? h(
+              'div',
+              { className: 'db-demo-grid' },
+              visibleDemos.map((demo) => h(
+                'button',
+                { type: 'button', className: 'db-demo', key: demo.id, onClick: () => props.onRun(demo.id) },
+                h('span', { className: `db-type db-type-${TYPE_TONE[demo.type] ?? 'mysql'}` }, typeIcon(demo.type), TYPE_SHORT[demo.type] ?? TYPE_LABEL[demo.type] ?? demo.type),
+                h('b', null, demo.name.replace(/（[^）]*）/g, '')),
+                h('em', null, `${demo.host}${demo.port ? `:${demo.port}` : ''}`),
+                h('span', { className: 'db-demo-go' }, '跑一遍 ', h(Icon, { name: 'play', size: 11 })),
+              )),
+            )
+            : h('p', { className: 'db-search-empty' }, noResult ? '演示实例中没有匹配项。' : '没有可用的演示实例。'),
+          filteredDemos.length > 10
+            ? h(
+              'div',
+              { className: 'db-demo-more' },
+              h(
+                'button',
+                { type: 'button', className: 'db-link', onClick: () => setShowAllDemos(!showAllDemos) },
+                showAllDemos ? '收起演示实例' : `展开全部 ${filteredDemos.length} 个演示实例`,
+              ),
+            )
+            : null,
+          h(
+            'div',
+            { className: 'db-driver-strip' },
+            h('span', null, '驱动状态'),
+            h('i', { className: props.drivers.mysql ? 'is-ok' : 'is-bad' }, 'mysql2'),
+            h('i', { className: props.drivers.pg ? 'is-ok' : 'is-bad' }, 'pg'),
+            h('i', { className: props.drivers.sqlite ? 'is-ok' : 'is-bad' }, 'node:sqlite'),
+            h('i', { className: props.drivers.clickhouse ? 'is-ok' : 'is-bad' }, 'clickhouse · fetch'),
+            h('i', { className: props.drivers.redis ? 'is-ok' : 'is-bad' }, 'redis · net'),
+            h('i', { className: props.drivers.oracledb ? 'is-ok' : 'is-bad' }, 'oracledb'),
+            h('i', { className: props.drivers.mssql ? 'is-ok' : 'is-bad' }, 'mssql'),
+            h('i', { className: props.drivers.mongodb ? 'is-ok' : 'is-bad' }, 'mongodb'),
+            h('i', { className: props.drivers.dmdb ? 'is-ok' : 'is-bad' }, 'dmdb'),
+            h('i', { className: props.drivers.ibm_db ? 'is-ok' : 'is-bad' }, 'ibm_db'),
+            h('em', null, '缺失时在该插件目录执行 npm install 后重启 Harness'),
+          ),
+        ),
       )
     }
 
@@ -1369,12 +1891,17 @@
         { className: 'db-mask', onClick: props.onClose },
         h(
           'div',
-          { className: 'db-dialog', onClick: (event) => event.stopPropagation() },
+          { className: 'db-dialog', role: 'dialog', 'aria-modal': 'true', onClick: (event) => event.stopPropagation() },
           h(
             'header',
             { className: 'db-dialog-head' },
-            h('h3', null, props.editing ? '编辑数据源' : '新增数据源'),
-            h('button', { type: 'button', className: 'db-icon-btn', onClick: props.onClose }, h(Icon, { name: 'x', size: 16 })),
+            h(
+              'div',
+              { className: 'db-report-title' },
+              h('h3', null, props.editing ? '编辑数据源' : '新增数据源'),
+              h('span', null, '连接信息保存在本机，密码不回传浏览器'),
+            ),
+            h('button', { type: 'button', className: 'db-icon-btn', onClick: props.onClose, title: '关闭', 'aria-label': '关闭' }, h(Icon, { name: 'x', size: 16 })),
           ),
           h(
             'div',
@@ -1399,14 +1926,14 @@
             h(
               'label',
               { className: 'db-field' },
-              h('span', null, '名称'),
+              h('span', { className: 'db-field-label' }, '名称'),
               h('input', { value: draft.name, placeholder: '例如：订单中心 · 生产', onChange: (event) => update({ name: event.target.value }) }),
             ),
             isSqlite
               ? h(
                 'label',
                 { className: 'db-field' },
-                h('span', null, '数据库文件'),
+                h('span', { className: 'db-field-label' }, '数据库文件'),
                 h('input', { value: draft.file, placeholder: 'D:/data/app.db', onChange: (event) => update({ file: event.target.value }) }),
               )
               : h(
@@ -1415,13 +1942,13 @@
                 h(
                   'label',
                   { className: 'db-field db-field-grow' },
-                  h('span', null, '主机'),
+                  h('span', { className: 'db-field-label' }, '主机'),
                   h('input', { value: draft.host, placeholder: '127.0.0.1', onChange: (event) => update({ host: event.target.value }) }),
                 ),
                 h(
                   'label',
                   { className: 'db-field db-field-port' },
-                  h('span', null, '端口'),
+                  h('span', { className: 'db-field-label' }, '端口'),
                   h('input', { value: draft.port, placeholder: String(meta.defaultPort || 3306), onChange: (event) => update({ port: event.target.value }) }),
                 ),
               ),
@@ -1433,13 +1960,13 @@
                 h(
                   'label',
                   { className: 'db-field db-field-grow' },
-                  h('span', null, '账号'),
+                  h('span', { className: 'db-field-label' }, '账号'),
                   h('input', { value: draft.user, placeholder: 'readonly_user', autoComplete: 'off', onChange: (event) => update({ user: event.target.value }) }),
                 ),
                 h(
                   'label',
                   { className: 'db-field db-field-grow' },
-                  h('span', null, '密码'),
+                  h('span', { className: 'db-field-label' }, '密码'),
                   h('input', {
                     type: 'password',
                     value: draft.password,
@@ -1457,7 +1984,7 @@
                 h(
                   'label',
                   { className: 'db-field db-field-grow' },
-                  h('span', null, isRedis ? '库号' : '默认库'),
+                  h('span', { className: 'db-field-label' }, isRedis ? '库号' : '默认库'),
                   h('input', {
                     value: draft.database,
                     placeholder: isRedis ? '0' : isClickhouse ? 'default' : '建议填写，例如 order_center',
@@ -1482,7 +2009,7 @@
               ? h(
                 'label',
                 { className: 'db-field' },
-                h('span', null, '磁盘挂载路径（可选）'),
+                h('span', { className: 'db-field-label' }, '磁盘挂载路径（可选）'),
                 h('input', {
                   value: draft.diskPath ?? '',
                   placeholder: '同机时自动读取；远程库填本机挂载点，例如 D:/dbdata',
@@ -1496,7 +2023,7 @@
             h(
               'label',
               { className: 'db-field' },
-              h('span', null, '备注'),
+              h('span', { className: 'db-field-label' }, '备注'),
               h('input', { value: draft.note, placeholder: '用途、负责人，方便以后认出来', onChange: (event) => update({ note: event.target.value }) }),
             ),
             result
@@ -1575,211 +2102,201 @@
         : `${familyLabel} 共 ${stats.total} 条只读检测规则；同协议族的数据库共用一套规则。停用后不再产出该项，等级可覆盖为更适合你环境的口径。`
 
       return h(
-        'div',
-        { className: 'db-rules-page' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-rules-head' },
-          h('div', null, h('h3', null, '规则库'), h('p', null, desc)),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'db-btn',
-              disabled: !stats.customized || props.saving,
-              onClick: props.onReset,
-            },
-            h(Icon, { name: 'refresh', size: 13 }),
-            '恢复默认',
-          ),
+          Stats,
+          null,
+          h(Stat, { key: 'total', label: '全部规则', icon: 'sliders', tone: 'blue', value: stats.total, foot: familyLabel }),
+          h(Stat, { key: 'applicable', label: '适用规则', icon: 'check', tone: 'green', value: stats.applicable ?? stats.total, foot: '当前数据库实际执行' }),
+          h(Stat, { key: 'disabled', label: '已停用', icon: 'x', tone: 'amber', value: stats.disabled ?? Math.max(0, stats.total - stats.enabled), foot: '停用后不参与评分' }),
+          h(Stat, { key: 'custom', label: '自定义', icon: 'edit', tone: 'violet', value: stats.customized, foot: '改过启停或等级' }),
         ),
         h(
-          'div',
-          { className: 'db-rule-stats' },
-          h('div', { className: 'db-rule-stat' }, h('b', null, stats.total), h('span', null, '全部规则')),
-          h('div', { className: 'db-rule-stat' }, h('b', null, stats.applicable ?? stats.total), h('span', null, '适用规则')),
-          h('div', { className: 'db-rule-stat' }, h('b', null, stats.disabled ?? Math.max(0, stats.total - stats.enabled)), h('span', null, '已停用')),
-          h('div', { className: `db-rule-stat ${stats.customized ? 'is-custom' : ''}` }, h('b', null, stats.customized), h('span', null, '自定义')),
-        ),
-        h(
-          'div',
-          { className: 'db-rules-toolbar' },
-          h(
-            'div',
-            { className: 'db-seg' },
-            tabs.map((tab) => h(
+          FilterBar,
+          {
+            onReset: hasFilter ? clearFilters : null,
+            hint: desc,
+            actions: h(
               'button',
-              { type: 'button', key: tab.key, className: props.type === tab.key ? 'is-active' : '', onClick: () => props.onType(tab.key) },
-              tab.label,
-            )),
-          ),
-          engines.length > 1
-            ? h(
-              'label',
-              { className: 'db-select db-rule-product' },
-              h('span', null, '适用库'),
-              h('select', {
-                value: props.product ?? props.type,
-                disabled: props.loading,
-                onChange: (event) => props.onProduct(event.target.value),
-              }, engines.map((engine) => h('option', { key: engine.key, value: engine.key }, engine.label))),
-              h(Icon, { name: 'down', size: 12 }),
-            )
-            : null,
+              { type: 'button', className: 'db-btn', disabled: !stats.customized || props.saving, onClick: props.onReset },
+              h(Icon, { name: 'refresh', size: 13 }),
+              '恢复默认',
+            ),
+          },
           h(
-            'label',
-            { className: 'db-search db-search-sm' },
-            h(Icon, { name: 'search', size: 13 }),
-            h('input', { value: keyword, placeholder: '搜编号 / 名称 / 维度', onChange: (event) => setKeyword(event.target.value) }),
+            Field,
+            { label: '关键词' },
+            h(SearchBox, { value: keyword, placeholder: '编号 / 名称 / 维度', onChange: setKeyword }),
           ),
-          hasFilter
-            ? h(
-              'button',
-              { type: 'button', className: 'db-btn db-btn-ghost db-btn-sm', onClick: clearFilters },
-              '清空筛选',
-            )
-            : null,
+          h(
+            Field,
+            { label: '适用库' },
+            engines.length > 1
+              ? h(
+                'select',
+                { value: props.product ?? props.type, disabled: props.loading, onChange: (event) => props.onProduct(event.target.value) },
+                engines.map((engine) => h('option', { key: engine.key, value: engine.key }, engine.label)),
+              )
+              : h('select', { value: props.product ?? props.type, disabled: true }, h('option', { value: props.product ?? props.type }, productLabel)),
+          ),
         ),
-        props.loading
-          ? h('div', { className: 'db-booting' }, h('span', { className: 'db-spin' }), '正在读取规则…')
-          : list.length
-            ? h(
-              'table',
-              { className: 'db-rule-table' },
-              h(
-                'colgroup',
-                null,
-                h('col', { className: 'c-switch' }),
-                h('col', { className: 'c-id' }),
-                h('col', { className: 'c-name' }),
-                h('col', { className: 'c-dim' }),
-                h('col', { className: 'c-sev' }),
-                h('col', { className: 'c-override' }),
-              ),
-              h(
-                'thead',
-                null,
+        h(
+          Card,
+          { flush: true },
+          h(
+            Toolbar,
+            { left: h(StatusTabs, {
+              value: props.type,
+              onChange: (value) => props.onType(value),
+              items: tabs.map((tab) => ({ key: tab.key, label: tab.label })),
+            }) },
+          ),
+          props.loading
+            ? h('div', { className: 'db-booting' }, h('span', { className: 'db-spin' }), '正在读取规则…')
+            : list.length
+              ? h(
+                'div',
+                { className: 'db-table-wrap' },
                 h(
-                  'tr',
-                  null,
-                  h('th', null, '启停'),
-                  h('th', null, '规则编号'),
-                  h('th', null, '规则名称'),
-                  h('th', null, '维度'),
-                  h('th', null, '等级'),
-                  h('th', null, '等级覆盖'),
-                ),
-                h(
-                  'tr',
-                  null,
+                  'table',
+                  { className: 'db-rule-table' },
                   h(
-                    'th',
+                    'colgroup',
                     null,
-                    h(
-                      'select',
-                      { className: 'db-rule-filter', value: filters.enabled, onChange: (event) => setFilter('enabled', event.target.value) },
-                      h('option', { value: '' }, '全部'),
-                      h('option', { value: 'on' }, '启用'),
-                      h('option', { value: 'off' }, '停用'),
-                    ),
-                  ),
-                  h('th', null, h('input', { className: 'db-rule-filter', value: filters.id, placeholder: '编号', onChange: (event) => setFilter('id', event.target.value) })),
-                  h('th', null, h('input', { className: 'db-rule-filter', value: filters.title, placeholder: '名称', onChange: (event) => setFilter('title', event.target.value) })),
-                  h('th', null, h('input', { className: 'db-rule-filter', value: filters.dimension, placeholder: '维度', onChange: (event) => setFilter('dimension', event.target.value) })),
-                  h(
-                    'th',
-                    null,
-                    h(
-                      'select',
-                      { className: 'db-rule-filter', value: filters.severity, onChange: (event) => setFilter('severity', event.target.value) },
-                      h('option', { value: '' }, '全部'),
-                      h('option', { value: 'high' }, '高危'),
-                      h('option', { value: 'medium' }, '中危'),
-                      h('option', { value: 'low' }, '低危'),
-                      h('option', { value: 'info' }, '建议'),
-                    ),
+                    h('col', { className: 'c-switch' }),
+                    h('col', { className: 'c-id' }),
+                    h('col', { className: 'c-name' }),
+                    h('col', { className: 'c-dim' }),
+                    h('col', { className: 'c-sev' }),
+                    h('col', { className: 'c-override' }),
                   ),
                   h(
-                    'th',
+                    'thead',
                     null,
                     h(
-                      'select',
-                      { className: 'db-rule-filter', value: filters.override, onChange: (event) => setFilter('override', event.target.value) },
-                      h('option', { value: '' }, '全部'),
-                      h('option', { value: 'default' }, '默认'),
-                      h('option', { value: 'set' }, '已覆盖'),
+                      'tr',
+                      null,
+                      h('th', null, '启停'),
+                      h('th', null, '规则编号'),
+                      h('th', null, '规则名称'),
+                      h('th', null, '维度'),
+                      h('th', null, '等级'),
+                      h('th', null, '等级覆盖'),
                     ),
-                  ),
-                ),
-              ),
-              h(
-                'tbody',
-                null,
-                list.map((rule) => {
-                  const effective = rule.severity ?? rule.defaultSeverity ?? 'medium'
-                  const skipped = rule.applies === false
-
-                  return h(
-                    'tr',
-                    { className: `db-rule-row ${rule.enabled ? '' : 'is-off'} ${skipped ? 'is-skip' : ''}`, key: rule.id },
                     h(
-                      'td',
+                      'tr',
                       null,
                       h(
-                        'button',
-                        {
-                          type: 'button',
-                          role: 'switch',
-                          'aria-checked': String(rule.enabled),
-                          title: skipped ? '该规则不适用于当前数据库' : rule.enabled ? '停用这条规则' : '启用这条规则',
-                          disabled: skipped,
-                          className: `db-switch ${rule.enabled ? 'is-on' : ''}`,
-                          onClick: () => props.onToggle(rule, !rule.enabled),
-                        },
-                        h('i', null),
+                        'th',
+                        null,
+                        h(
+                          'select',
+                          { className: 'db-rule-filter', value: filters.enabled, onChange: (event) => setFilter('enabled', event.target.value) },
+                          h('option', { value: '' }, '全部'),
+                          h('option', { value: 'on' }, '启用'),
+                          h('option', { value: 'off' }, '停用'),
+                        ),
                       ),
-                    ),
-                    h('td', null, h('code', null, rule.id)),
-                    h(
-                      'td',
-                      null,
-                      h('b', { className: 'db-rule-name' }, rule.title),
-                      rule.customized || skipped
-                        ? h(
-                          'span',
-                          { className: 'db-rule-flags' },
-                          rule.customized ? h('em', null, '已自定义') : null,
-                          skipped ? h('em', { className: 'db-rule-skip' }, '不适用') : null,
-                        )
-                        : null,
-                    ),
-                    h('td', null, rule.dimensionLabel ?? dimLabel(rule.dimension)),
-                    h('td', null, h(Tag, { tone: SEV_TONE[effective] ?? 'info' }, severityLabel(effective))),
-                    h(
-                      'td',
-                      null,
+                      h('th', null, h('input', { className: 'db-rule-filter', value: filters.id, placeholder: '编号', onChange: (event) => setFilter('id', event.target.value) })),
+                      h('th', null, h('input', { className: 'db-rule-filter', value: filters.title, placeholder: '名称', onChange: (event) => setFilter('title', event.target.value) })),
+                      h('th', null, h('input', { className: 'db-rule-filter', value: filters.dimension, placeholder: '维度', onChange: (event) => setFilter('dimension', event.target.value) })),
                       h(
-                        'label',
-                        { className: 'db-select' },
-                        h('select', {
-                          value: rule.severity ?? '',
-                          disabled: props.saving || skipped,
-                          onChange: (event) => props.onSeverity(rule, event.target.value || null),
-                        },
-                          h('option', { value: '' }, `默认（${severityLabel(rule.defaultSeverity ?? 'medium')}）`),
+                        'th',
+                        null,
+                        h(
+                          'select',
+                          { className: 'db-rule-filter', value: filters.severity, onChange: (event) => setFilter('severity', event.target.value) },
+                          h('option', { value: '' }, '全部'),
                           h('option', { value: 'high' }, '高危'),
                           h('option', { value: 'medium' }, '中危'),
                           h('option', { value: 'low' }, '低危'),
                           h('option', { value: 'info' }, '建议'),
                         ),
-                        h(Icon, { name: 'down', size: 12 }),
+                      ),
+                      h(
+                        'th',
+                        null,
+                        h(
+                          'select',
+                          { className: 'db-rule-filter', value: filters.override, onChange: (event) => setFilter('override', event.target.value) },
+                          h('option', { value: '' }, '全部'),
+                          h('option', { value: 'default' }, '默认'),
+                          h('option', { value: 'set' }, '已覆盖'),
+                        ),
                       ),
                     ),
-                  )
-                }),
-              ),
-            )
-            : h(Empty, { icon: 'sliders', title: '没有匹配的规则', desc: '换个关键词，或切换到别的数据库类型。' }),
+                  ),
+                  h(
+                    'tbody',
+                    null,
+                    list.map((rule) => {
+                      const effective = rule.severity ?? rule.defaultSeverity ?? 'medium'
+                      const inactive = rule.applies === false
+
+                      return h(
+                        'tr',
+                        { className: `db-rule-row ${rule.enabled ? '' : 'is-off'} ${inactive ? 'is-skip' : ''}`, key: rule.id },
+                        h(
+                          'td',
+                          null,
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              role: 'switch',
+                              'aria-checked': String(rule.enabled),
+                              title: inactive ? '该规则不适用于当前数据库' : rule.enabled ? '停用这条规则' : '启用这条规则',
+                              disabled: inactive,
+                              className: `db-switch ${rule.enabled ? 'is-on' : ''}`,
+                              onClick: () => props.onToggle(rule, !rule.enabled),
+                            },
+                            h('i', null),
+                          ),
+                        ),
+                        h('td', null, h('code', { className: 'db-code' }, rule.id)),
+                        h(
+                          'td',
+                          null,
+                          h('b', { className: 'db-rule-name' }, rule.title),
+                          rule.customized || inactive
+                            ? h(
+                              'span',
+                              { className: 'db-rule-flags' },
+                              rule.customized ? h('em', null, '已自定义') : null,
+                              inactive ? h('em', { className: 'db-rule-skip' }, '不适用') : null,
+                            )
+                            : null,
+                        ),
+                        h('td', null, rule.dimensionLabel ?? dimLabel(rule.dimension)),
+                        h('td', null, h(Tag, { tone: SEV_TONE[effective] ?? 'info' }, severityLabel(effective))),
+                        h(
+                          'td',
+                          null,
+                          h(
+                            'label',
+                            { className: 'db-select' },
+                            h('select', {
+                              value: rule.severity ?? '',
+                              disabled: props.saving || inactive,
+                              onChange: (event) => props.onSeverity(rule, event.target.value || null),
+                            },
+                              h('option', { value: '' }, `默认（${severityLabel(rule.defaultSeverity ?? 'medium')}）`),
+                              h('option', { value: 'high' }, '高危'),
+                              h('option', { value: 'medium' }, '中危'),
+                              h('option', { value: 'low' }, '低危'),
+                              h('option', { value: 'info' }, '建议'),
+                            ),
+                            h(Icon, { name: 'down', size: 12 }),
+                          ),
+                        ),
+                      )
+                    }),
+                  ),
+                ),
+              )
+              : h(Empty, { icon: 'sliders', title: '没有匹配的规则', desc: '换个关键词，或切换到别的数据库类型。' }),
+        ),
         h('p', { className: 'db-tip' }, '规则维护保存在本机 state.json，随数据源一起备份；巡检时停用的规则会被跳过，不参与评分。'),
       )
     }
@@ -1823,120 +2340,133 @@
       }
 
       return h(
-        'div',
-        { className: 'db-tpl-page' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-rules-head' },
-          h('div', null, h('h3', null, '报告模板'), h('p', null, '先用演示报告预览整套风格，满意后再切换；也可按需改抬头、配色、落款。PDF 用 HTML 模板，Word 用 Markdown 语法。')),
-          active.customized ? h(Tag, { tone: 'medium' }, '已自定义') : null,
-        ),
-        h(
-          'div',
-          { className: 'db-tpl-presets' },
-          (props.presets ?? []).map((item) => h(
-            'div',
-            {
-              key: item.key,
-              className: `db-tpl-preset ${item.key === props.preset ? 'is-active' : ''}`,
-            },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'db-tpl-preset-select',
-                title: item.scene,
-                onClick: () => props.onPreset(item.key),
-              },
-              h('i', { className: 'db-tpl-preset-dot', style: { background: item.tone } }),
-              h('b', null, item.label),
-              h('span', null, item.desc),
-            ),
-            item.recommended ? h('em', null, '推荐') : null,
-            h(
-              'div',
-              { className: 'db-tpl-preset-actions' },
-              item.active ? h('small', null, '使用中') : h('span', null, item.scene),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'db-tpl-preset-preview',
-                  title: `用演示数据预览${item.label}`,
-                  'aria-label': `预览${item.label}`,
-                  onClick: () => props.onPreview(item),
-                },
-                h(Icon, { name: 'eye', size: 12 }),
-                '预览',
-              ),
-            ),
-          )),
-        ),
-        h(
-          'div',
-          { className: 'db-tpl-tabs' },
-          props.templates.map((item) => h(
-            'button',
-            {
-              type: 'button',
-              key: item.key,
-              className: `db-tpl-tab ${item.key === props.format ? 'is-active' : ''}`,
-              onClick: () => props.onFormat(item.key),
-            },
-            h('b', null, item.label),
-            h('span', null, item.desc),
-            item.customized ? h('em', null, '自定义') : null,
-          )),
-        ),
-        h(
-          'div',
-          { className: 'db-tpl-editor' },
-          h('textarea', {
-            ref: areaRef,
-            className: 'db-tpl-area',
-            value: draft,
-            spellCheck: false,
-            onChange: (event) => setDraft(event.target.value),
-            placeholder: '在这里写模板，{{content}} 是报告正文',
-          }),
+          FilterBar,
+          {
+            hint: '先用演示报告预览整套风格，满意后再切换；PDF 用 HTML 模板，Word 用 Markdown 语法。',
+            actions: active.customized ? h(Tag, { tone: 'medium' }, '已自定义') : null,
+          },
           h(
-            'aside',
-            { className: 'db-tpl-vars' },
-            h('b', null, '可用变量'),
-            h('p', null, '点一下就插入到光标处。'),
+            Field,
+            { label: '模板风格', className: 'db-field-full' },
             h(
               'div',
-              { className: 'db-tpl-chips' },
-              props.variables.map(([name, label]) => h(
-                'button',
-                { type: 'button', key: name, title: label, onClick: () => insert(name) },
-                `{{${name}}}`,
+              { className: 'db-tpl-presets' },
+              (props.presets ?? []).map((item) => h(
+                'div',
+                {
+                  key: item.key,
+                  className: `db-tpl-preset ${item.key === props.preset ? 'is-active' : ''}`,
+                },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'db-tpl-preset-select',
+                    title: item.scene,
+                    onClick: () => props.onPreset(item.key),
+                  },
+                  h('b', null, item.label),
+                  h('span', null, item.desc),
+                ),
+                item.recommended ? h('em', null, '推荐') : null,
+                h(
+                  'div',
+                  { className: 'db-tpl-preset-actions' },
+                  item.active ? h('small', null, '使用中') : h('span', null, item.scene),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'db-tpl-preset-preview',
+                      title: `用演示数据预览${item.label}`,
+                      'aria-label': `预览${item.label}`,
+                      onClick: () => props.onPreview(item),
+                    },
+                    h(Icon, { name: 'eye', size: 12 }),
+                    '预览',
+                  ),
+                ),
               )),
             ),
-            h('p', { className: 'db-tpl-note' }, active.key === 'html'
-              ? 'HTML 模板必须保留 {{content}}，否则报告正文不会出现。'
-              : 'Markdown 模板支持 # 标题、- 列表、| 表格 |、``` 代码块；Word 会按这些标记排版。'),
           ),
         ),
         h(
-          'div',
-          { className: 'db-tpl-foot' },
-          h('span', { className: 'db-tip' }, dirty ? '有未保存的修改' : '模板保存在本机 state.json，随数据源一起备份。'),
-          h('span', { className: 'db-spacer' }),
+          Card,
+          { flush: true },
           h(
-            'button',
-            { type: 'button', className: 'db-btn', disabled: !active.customized || props.saving, onClick: () => props.onReset(active.key) },
-            h(Icon, { name: 'refresh', size: 13 }),
-            '恢复默认',
+            Toolbar,
+            {
+              left: h(
+                'div',
+                { className: 'db-tpl-tabs' },
+                props.templates.map((item) => h(
+                  'button',
+                  {
+                    type: 'button',
+                    key: item.key,
+                    className: `db-tpl-tab${item.key === props.format ? ' is-active' : ''}`,
+                    onClick: () => props.onFormat(item.key),
+                  },
+                  item.label,
+                )),
+              ),
+              right: h('span', { className: 'db-toolbar-count' }, active.customized ? '当前格式已自定义' : '当前格式为默认版式'),
+            },
           ),
           h(
-            'button',
-            { type: 'button', className: 'db-btn db-btn-primary', disabled: !dirty || props.saving, onClick: () => props.onSave(active.key, draft) },
-            props.saving ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'check', size: 13 }),
-            props.saving ? '保存中' : '保存模板',
+            'div',
+            { className: 'db-tpl-editor' },
+            h('textarea', {
+              ref: areaRef,
+              className: 'db-tpl-area',
+              value: draft,
+              spellCheck: false,
+              onChange: (event) => setDraft(event.target.value),
+              placeholder: '在这里写模板，{{content}} 是报告正文',
+            }),
+            h(
+              'aside',
+              { className: 'db-tpl-vars' },
+              h('b', null, '可用变量'),
+              h('p', null, '点一下就插入到光标处。'),
+              h(
+                'div',
+                { className: 'db-tpl-chips' },
+                props.variables.map(([name, label]) => h(
+                  'button',
+                  { type: 'button', key: name, title: label, onClick: () => insert(name) },
+                  `{{${name}}}`,
+                )),
+              ),
+              h('p', { className: 'db-tpl-note' }, active.key === 'html'
+                ? 'HTML 模板必须保留 {{content}}，否则报告正文不会出现。'
+                : 'Markdown 模板支持 # 标题、- 列表、| 表格 |、``` 代码块；Word 会按这些标记排版。'),
+            ),
+          ),
+          h(
+            Toolbar,
+            {
+              left: h('span', { className: 'db-toolbar-count' }, dirty ? '有未保存的修改' : '模板保存在本机 state.json，随数据源一起备份'),
+              right: [
+                h(
+                  'button',
+                  { key: 'reset', type: 'button', className: 'db-btn', disabled: !active.customized || props.saving, onClick: () => props.onReset(active.key) },
+                  h(Icon, { name: 'refresh', size: 13 }),
+                  '恢复默认',
+                ),
+                h(
+                  'button',
+                  { key: 'save', type: 'button', className: 'db-btn db-btn-primary', disabled: !dirty || props.saving, onClick: () => props.onSave(active.key, draft) },
+                  props.saving ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'check', size: 13 }),
+                  props.saving ? '保存中' : '保存模板',
+                ),
+              ],
+            },
           ),
         ),
-        h('p', { className: 'db-tip' }, '导出时实时读取当前模板；改坏了点「恢复默认」即可回到内置版式。'),
       )
     }
 
@@ -1969,7 +2499,7 @@
         { className: 'db-mask' },
         h(
           'div',
-          { className: 'db-dialog db-dialog-template-preview', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'db-template-preview-title' },
+          { className: 'db-dialog db-dialog-report db-dialog-template-preview', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'db-template-preview-title' },
           h(
             'header',
             { className: 'db-dialog-head' },
@@ -2207,6 +2737,9 @@
      */
     function ScheduleView(props) {
       const [keyword, setKeyword] = useState('')
+      const [statusFilter, setStatusFilter] = useState('all')
+      const [page, setPage] = useState(1)
+      const [size, setSize] = useState(10)
       const needle = keyword.trim().toLowerCase()
       const all = props.schedules ?? []
       const match = (schedule) => !needle || [
@@ -2222,7 +2755,13 @@
         .join(' ')
         .toLowerCase()
         .includes(needle)
-      const list = all.filter(match)
+      const searched = all.filter(match)
+      const list = searched.filter((schedule) => {
+        if (statusFilter === 'on') return schedule.enabled
+        if (statusFilter === 'off') return !schedule.enabled
+
+        return true
+      })
       const enabled = all.filter((item) => item.enabled)
       const upcoming = enabled.filter((item) => item.nextRunAt).sort((left, right) => left.nextRunAt - right.nextRunAt)[0]
       const startOfToday = new Date()
@@ -2238,46 +2777,81 @@
           .toLowerCase()
           .includes(needle))
         .slice(0, 8)
+      const paged = list.slice((page - 1) * size, page * size)
+      const filtered = Boolean(needle) || statusFilter !== 'all'
+
+      useEffect(() => {
+        setPage(1)
+      }, [keyword, statusFilter])
 
       return h(
-        'div',
-        { className: 'db-sched-page' },
+        Page,
+        null,
         h(
-          'div',
-          { className: 'db-rules-head' },
-          h('div', null, h('h3', null, '定时巡检'), h('p', null, '按计划在后台自动巡检，结果写入历史并标记为「定时」。只要 Harness 在运行就会按时触发；关闭期间错过的任务默认跳过。')),
-          h(
-            'div',
-            { className: 'db-head-actions' },
-            h(SearchBox, { value: keyword, placeholder: '搜计划名、数据源、状态', onChange: setKeyword, className: 'db-search-sm' }),
-            h(
+          Stats,
+          null,
+          h(Stat, { key: 'all', label: '全部计划', icon: 'timer', tone: 'blue', value: all.length, foot: '存在本机 state.json' }),
+          h(Stat, { key: 'on', label: '已启用', icon: 'check', tone: 'green', value: enabled.length, foot: '到点自动跑' }),
+          h(Stat, { key: 'today', label: '今天已跑', icon: 'clock', tone: 'violet', value: todayCount, foot: '含失败记录' }),
+          h(Stat, { key: 'next', label: '下次执行', icon: 'bolt', tone: 'amber', value: upcoming ? relativeNext(upcoming.nextRunAt) : '—', foot: upcoming ? upcoming.name : '没有待执行的计划' }),
+        ),
+        h(
+          FilterBar,
+          {
+            onReset: filtered ? () => { setKeyword(''); setStatusFilter('all') } : null,
+            hint: filtered ? `已筛选 · 命中 ${list.length} 个计划` : '只在 Harness 运行时触发；关闭期间错过的默认跳过',
+            actions: h(
               'button',
               { type: 'button', className: 'db-btn db-btn-primary', disabled: !props.sources.length, onClick: props.onAdd },
-              h(Icon, { name: 'plus', size: 14 }),
+              h(Icon, { name: 'plus', size: 13 }),
               '新建计划',
+            ),
+          },
+          h(
+            Field,
+            { label: '关键词' },
+            h(SearchBox, { value: keyword, placeholder: '搜计划名、数据源、状态', onChange: setKeyword }),
+          ),
+          h(
+            Field,
+            { label: '启用状态' },
+            h(
+              'select',
+              { value: statusFilter, onChange: (event) => setStatusFilter(event.target.value) },
+              h('option', { value: 'all' }, '全部状态'),
+              h('option', { value: 'on' }, '已启用'),
+              h('option', { value: 'off' }, '已暂停'),
             ),
           ),
         ),
         h(
-          'div',
-          { className: 'db-rule-stats' },
-          h('div', { className: 'db-rule-stat' }, h('b', null, all.length), h('span', null, '全部计划')),
-          h('div', { className: 'db-rule-stat' }, h('b', null, enabled.length), h('span', null, '已启用')),
-          h('div', { className: 'db-rule-stat' }, h('b', null, todayCount), h('span', null, '今天已跑')),
-          h('div', { className: `db-rule-stat ${upcoming ? 'is-custom' : ''}` }, h('b', { className: 'db-sched-next' }, upcoming ? relativeNext(upcoming.nextRunAt) : '—'), h('span', null, upcoming ? `下次 · ${upcoming.name}` : '没有待执行的计划')),
-        ),
-        list.length
-          ? h(
-            'div',
-            { className: 'db-rule-list' },
-              list.map((schedule) => {
-                const sourceGone = !props.sources.some((source) => source.id === schedule.sourceId)
-                const failed = schedule.lastStatus === 'failed'
-
-                return h(
-                  'div',
-                  { className: `db-rule-row db-sched-row ${schedule.enabled ? '' : 'is-off'}`, key: schedule.id },
-                  h(
+          Card,
+          { flush: true },
+          h(
+            Toolbar,
+            {
+              left: h(StatusTabs, {
+                value: statusFilter,
+                onChange: setStatusFilter,
+                items: [
+                  { key: 'all', label: '全部', count: all.length },
+                  { key: 'on', label: '已启用', count: enabled.length },
+                  { key: 'off', label: '已暂停', count: all.length - enabled.length },
+                ],
+              }),
+              right: h('span', { className: 'db-toolbar-count' }, `共 ${list.length} 个计划`),
+            },
+          ),
+          list.length
+            ? h(Table, {
+              rows: paged,
+              rowKey: (schedule) => schedule.id,
+              rowClass: (schedule) => `db-sched-row${schedule.enabled ? '' : ' is-off'}`,
+              columns: [
+                {
+                  title: '启停',
+                  width: 52,
+                  render: (schedule) => h(
                     'button',
                     {
                       type: 'button',
@@ -2290,41 +2864,83 @@
                     },
                     h('i', null),
                   ),
-                  h(
-                    'div',
-                    { className: 'db-rule-text db-sched-text' },
-                    h('div', null, h('b', null, schedule.name), h('code', null, describeSchedule(schedule)), schedule.running ? h('em', { className: 'db-sched-live' }, '巡检中') : null),
-                    h(
-                      'span',
-                      { className: 'db-sched-meta' },
-                      h('i', { className: `db-type db-type-${TYPE_TONE[schedule.sourceType] ?? 'mysql'}` }, typeIcon(schedule.sourceType), TYPE_LABEL[schedule.sourceType] ?? schedule.sourceType),
-                      sourceGone ? h('em', { className: 'db-c-high' }, '数据源已删除') : h('span', null, schedule.sourceName),
-                      schedule.persist ? null : h('em', null, '不保留历史'),
+                },
+                {
+                  title: '计划',
+                  render: (schedule) => {
+                    const sourceGone = !props.sources.some((source) => source.id === schedule.sourceId)
+                    const failed = schedule.lastStatus === 'failed'
+
+                    return h(
+                      'div',
+                      { className: 'db-cell-stack' },
                       h(
-                        'em',
-                        null,
-                        schedule.lastRunAt
-                          ? `上次 ${shortTime(schedule.lastRunAt)} · ${failed ? '失败' : `${schedule.lastScore ?? '—'} 分`}`
-                          : '尚未运行',
+                        'span',
+                        { className: 'db-cell-title' },
+                        schedule.name,
+                        schedule.running ? h('em', { className: 'db-sched-live' }, '巡检中') : null,
                       ),
-                    ),
-                    failed && schedule.lastError ? h('p', { className: 'db-sched-error', title: schedule.lastError }, schedule.lastError) : null,
+                      h(
+                        'span',
+                        { className: 'db-cell-sub' },
+                        describeSchedule(schedule),
+                        schedule.persist ? '' : ' · 不保留历史',
+                        sourceGone ? h('em', { className: 'db-c-high' }, ' · 数据源已删除') : null,
+                      ),
+                      failed && schedule.lastError ? h('span', { className: 'db-sched-error', title: schedule.lastError }, schedule.lastError) : null,
+                    )
+                  },
+                },
+                {
+                  title: '数据源',
+                  width: 232,
+                  render: (schedule) => h(
+                    'span',
+                    { className: 'db-cell-inline' },
+                    h('span', { className: `db-type db-type-${TYPE_TONE[schedule.sourceType] ?? 'mysql'}` }, typeIcon(schedule.sourceType), TYPE_SHORT[schedule.sourceType] ?? schedule.sourceType),
+                    h('span', { className: 'db-ellipsis', title: schedule.sourceName || '' }, schedule.sourceName || '—'),
                   ),
-                  schedule.enabled
-                    ? h('span', { className: `db-sched-next-cell ${schedule.running ? 'is-running' : ''}` }, schedule.running ? '执行中' : relativeNext(schedule.nextRunAt))
-                    : h(Tag, { tone: 'info' }, schedule.mode === 'once' && schedule.runCount ? '已执行' : '已暂停'),
-                  h(
-                    'div',
-                    { className: 'db-sched-actions' },
-                    h('button', { type: 'button', className: 'db-btn db-btn-sm', disabled: schedule.running || sourceGone, onClick: () => props.onRunNow(schedule) }, h(Icon, { name: 'play', size: 12 }), '立即执行'),
-                    h('button', { type: 'button', className: 'db-btn db-btn-sm', onClick: () => props.onEdit(schedule) }, h(Icon, { name: 'edit', size: 12 }), '编辑'),
-                    h('button', { type: 'button', className: 'db-icon-btn db-icon-btn-sm', title: '删除计划', onClick: () => props.onDelete(schedule) }, h(Icon, { name: 'trash', size: 13 })),
+                },
+                {
+                  title: '上次执行',
+                  width: 168,
+                  render: (schedule) => h(
+                    'span',
+                    { className: 'db-cell-sub' },
+                    schedule.lastRunAt
+                      ? `${shortTime(schedule.lastRunAt)} · ${schedule.lastStatus === 'failed' ? '失败' : `${schedule.lastScore ?? '—'} 分`}`
+                      : '尚未运行',
                   ),
-                )
-              }),
-            )
+                },
+                {
+                  title: '下次执行',
+                  width: 128,
+                  render: (schedule) => (schedule.enabled
+                    ? h('span', { className: `db-sched-next ${schedule.running ? 'is-running' : ''}` }, schedule.running ? '执行中' : relativeNext(schedule.nextRunAt))
+                    : h(Tag, { tone: 'info' }, schedule.mode === 'once' && schedule.runCount ? '已执行' : '已暂停')),
+                },
+                {
+                  title: '操作',
+                  width: 196,
+                  align: 'right',
+                  render: (schedule) => {
+                    const sourceGone = !props.sources.some((source) => source.id === schedule.sourceId)
+
+                    return h(
+                      'span',
+                      { className: 'db-actions' },
+                      h('button', { type: 'button', className: 'db-link', disabled: schedule.running || sourceGone, onClick: () => props.onRunNow(schedule) }, '立即执行'),
+                      h('span', { className: 'db-sep' }),
+                      h('button', { type: 'button', className: 'db-link', onClick: () => props.onEdit(schedule) }, '编辑'),
+                      h('span', { className: 'db-sep' }),
+                      h('button', { type: 'button', className: 'db-link is-danger', onClick: () => props.onDelete(schedule) }, '删除'),
+                    )
+                  },
+                },
+              ],
+            })
             : all.length
-              ? h(Empty, { icon: 'search', title: '没有匹配的定时计划', desc: '换个计划名、数据源或状态再试，清空关键词可看全部计划。' })
+              ? h(Empty, { icon: 'search', title: '没有匹配的定时计划', desc: '换个计划名、数据源或状态再试，清空条件可看全部计划。' })
               : !props.sources.length
                 ? h(Empty, {
                   icon: 'timer',
@@ -2338,10 +2954,11 @@
                   desc: '例如：每天早上 9 点巡检生产库，或每 30 分钟巡检一次核心业务库。',
                   children: h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: props.onAdd }, h(Icon, { name: 'plus', size: 13 }), '新建计划'),
                 }),
+          all.length ? h(Pager, { page, pageSize: size, total: list.length, onChange: setPage, onSize: setSize }) : null,
+        ),
         h(
-          'section',
-          { className: 'db-card db-sched-history' },
-          h('div', { className: 'db-card-head' }, h('h3', null, '最近定时巡检记录'), h('span', { className: 'db-muted' }, needle ? `匹配 ${visibleRuns.length} 条` : visibleRuns.length ? `显示最近 ${visibleRuns.length} 条` : '暂无')),
+          Card,
+          { title: '最近定时巡检记录', sub: visibleRuns.length ? `显示最近 ${visibleRuns.length} 条` : '暂无', flush: true, className: 'db-sched-history' },
           visibleRuns.length
             ? h(
               'div',
@@ -2349,24 +2966,32 @@
               h(
                 'table',
                 { className: 'db-table' },
-                h('thead', null, h('tr', null, h('th', null, '时间'), h('th', null, '数据源'), h('th', null, '评分'), h('th', null, '高危'), h('th', null, '状态'), h('th', null, ''))),
+                h('colgroup', null, [
+                  h('col', { key: 'time', style: { width: 160 } }),
+                  h('col', { key: 'name' }),
+                  h('col', { key: 'score', style: { width: 72 } }),
+                  h('col', { key: 'high', style: { width: 64 } }),
+                  h('col', { key: 'status', style: { width: 88 } }),
+                  h('col', { key: 'op', style: { width: 84 } }),
+                ]),
+                h('thead', null, h('tr', null, h('th', null, '时间'), h('th', null, '数据源'), h('th', { className: 'is-right' }, '评分'), h('th', { className: 'is-right' }, '高危'), h('th', null, '状态'), h('th', { className: 'is-right' }, '操作'))),
                 h(
                   'tbody',
                   null,
                   visibleRuns.map((run) => h(
                     'tr',
                     { key: run.id },
-                    h('td', null, fullTime(run.finishedAt)),
+                    h('td', { className: 'db-num' }, fullTime(run.finishedAt)),
                     h('td', null, run.name),
-                    h('td', null, run.status === 'failed' ? '—' : run.score),
-                    h('td', null, run.counts?.high ?? 0),
+                    h('td', { className: 'is-right db-num' }, run.status === 'failed' ? '—' : run.score),
+                    h('td', { className: 'is-right db-num' }, run.counts?.high ?? 0),
                     h('td', null, h(Tag, { tone: run.status === 'failed' ? 'high' : run.grade }, run.status === 'failed' ? '失败' : (run.gradeLabel || '完成'))),
-                    h('td', null, h('button', { type: 'button', className: 'db-btn db-btn-xs', onClick: () => props.onOpenRun(run) }, run.status === 'failed' ? '看日志' : '查看')),
+                    h('td', { className: 'is-right' }, h('button', { type: 'button', className: 'db-link', onClick: () => props.onOpenRun(run) }, run.status === 'failed' ? '看日志' : '查看')),
                   )),
                 ),
               ),
             )
-            : h('p', { className: 'db-tip' }, needle ? '没有匹配的定时巡检记录。' : '定时任务跑过后，记录会出现在这里和「巡检历史」里，带「定时」标记。'),
+            : h('p', { className: 'db-tip db-card-body' }, needle ? '没有匹配的定时巡检记录。' : '定时任务跑过后，记录会出现在这里和「巡检历史」里，带「定时」标记。'),
         ),
         h('p', { className: 'db-tip' }, '计划保存在本机 state.json；调度器每 20 秒检查一次，最多同时跑 2 个计划。删除数据源会一并删除绑定它的计划。'),
       )
@@ -2398,30 +3023,26 @@
         { className: 'db-mask', onClick: props.onClose },
         h(
           'div',
-          { className: 'db-dialog', onClick: (event) => event.stopPropagation() },
+          { className: 'db-dialog', role: 'dialog', 'aria-modal': 'true', onClick: (event) => event.stopPropagation() },
           h(
             'header',
             { className: 'db-dialog-head' },
-            h('h3', null, props.editing ? '编辑定时计划' : '新建定时计划'),
-            h('button', { type: 'button', className: 'db-icon-btn', onClick: props.onClose }, h(Icon, { name: 'x', size: 16 })),
+            h('div', { className: 'db-report-title' }, h('h3', null, props.editing ? '编辑定时计划' : '新建定时计划'), h('span', null, '计划到点后在后台执行，结果可写入巡检历史')),
+            h('button', { type: 'button', className: 'db-icon-btn', onClick: props.onClose, title: '关闭' }, h(Icon, { name: 'x', size: 16 })),
           ),
           h(
             'div',
             { className: 'db-dialog-body' },
             h(
-              'div',
-              { className: 'db-row' },
-              h(
-                'label',
-                { className: 'db-field db-field-grow' },
-                h('span', null, '任务名称'),
-                h('input', { value: draft.name, placeholder: '例如：订单中心每日巡检', onChange: (event) => update({ name: event.target.value }) }),
-              ),
+              'label',
+              { className: 'db-field' },
+              h('span', { className: 'db-field-label' }, '任务名称'),
+              h('input', { value: draft.name, placeholder: '例如：订单中心每日巡检', onChange: (event) => update({ name: event.target.value }) }),
             ),
             h(
               'label',
               { className: 'db-field' },
-              h('span', null, '巡检数据源'),
+              h('span', { className: 'db-field-label' }, '巡检数据源'),
               h(
                 'select',
                 {
@@ -2441,7 +3062,7 @@
             h(
               'div',
               { className: 'db-field' },
-              h('span', null, '频率'),
+              h('span', { className: 'db-field-label' }, '频率'),
               h(
                 'div',
                 { className: 'db-seg db-seg-block' },
@@ -2456,7 +3077,7 @@
               ? h(
                 'label',
                 { className: 'db-field' },
-                h('span', null, '执行时间'),
+                h('span', { className: 'db-field-label' }, '执行时间'),
                 h('input', { type: 'time', value: draft.time, onChange: (event) => update({ time: event.target.value }) }),
               )
               : null,
@@ -2467,7 +3088,7 @@
                 h(
                   'div',
                   { className: 'db-field db-field-grow' },
-                  h('span', null, '星期'),
+                  h('span', { className: 'db-field-label' }, '星期'),
                   h(
                     'div',
                     { className: 'db-weekdays' },
@@ -2492,7 +3113,7 @@
                 h(
                   'label',
                   { className: 'db-field db-field-port' },
-                  h('span', null, '执行时间'),
+                  h('span', { className: 'db-field-label' }, '执行时间'),
                   h('input', { type: 'time', value: draft.time, onChange: (event) => update({ time: event.target.value }) }),
                 ),
               )
@@ -2501,7 +3122,7 @@
               ? h(
                 'label',
                 { className: 'db-field' },
-                h('span', null, '间隔（分钟，最少 5）'),
+                h('span', { className: 'db-field-label' }, '间隔（分钟，最少 5）'),
                 h('input', { type: 'number', min: 5, step: 5, value: draft.intervalMinutes, onChange: (event) => update({ intervalMinutes: Number(event.target.value) }) }),
               )
               : null,
@@ -2509,7 +3130,7 @@
               ? h(
                 'label',
                 { className: 'db-field' },
-                h('span', null, '执行时间'),
+                h('span', { className: 'db-field-label' }, '执行时间'),
                 h('input', { type: 'datetime-local', value: draft.at || defaultOnceValue(), onChange: (event) => update({ at: event.target.value }) }),
               )
               : null,
@@ -2528,7 +3149,7 @@
             h(
               'label',
               { className: 'db-field' },
-              h('span', null, '备注'),
+              h('span', { className: 'db-field-label' }, '备注'),
               h('input', { value: draft.note ?? '', placeholder: '可选，例如：工作日凌晨低峰期', onChange: (event) => update({ note: event.target.value }) }),
             ),
             h('div', { className: 'db-tip-inline' }, h(Icon, { name: 'timer', size: 13 }), next ? `下次执行：${fullTime(next)}（${relativeNext(next)}）` : '请选择执行时间'),
@@ -2545,6 +3166,8 @@
       )
     }
 
+    /* ================= 设置 ================= */
+
     /**
      * 更新历史时间线
      * @param {{versions: Array<object>, loading: boolean}} props 参数
@@ -2552,7 +3175,7 @@
      */
     function ChangelogTimeline(props) {
       if (props.loading) {
-        return h('div', { className: 'db-empty' }, h('span', { className: 'db-spin' }), '正在读取更新历史…')
+        return h('div', { className: 'db-booting' }, h('span', { className: 'db-spin' }), '正在读取更新历史…')
       }
 
       if (!props.versions.length) {
@@ -2586,7 +3209,7 @@
     }
 
     /**
-     * 关于我们 + 更新历史
+     * 设置：左侧纵向页签 + 右侧单列卡片
      * @param {{meta: object, changelog: object, tab: string, onTab: Function, onLoadChangelog: Function}} props 参数
      * @returns {object} 组件
      */
@@ -2601,8 +3224,8 @@
       ]
 
       const tabs = h(
-        'div',
-        { className: 'db-tpl-tabs db-settings-tabs' },
+        'nav',
+        { className: 'db-settings-nav' },
         h(
           'button',
           { type: 'button', className: `db-settings-tab ${tab === 'about' ? 'is-active' : ''}`, onClick: () => props.onTab('about') },
@@ -2615,12 +3238,13 @@
           h(Icon, { name: 'book', size: 14 }),
           '更新历史',
         ),
+        h('span', { className: 'db-settings-ver' }, `v${meta.version ?? '0.1.0'} · MIT`),
       )
 
       const hero = h(
         'section',
         { className: 'db-about-hero' },
-        h('div', { className: 'db-about-logo' }, h(Icon, { name: 'database', size: 32 })),
+        h('div', { className: 'db-about-logo' }, h(Icon, { name: 'database', size: 28 })),
         h(
           'div',
           null,
@@ -2640,7 +3264,7 @@
         'section',
         { className: 'db-about-block' },
         h('h3', null, '它能做什么'),
-        h('p', null, '只读巡检 23 种数据库，161 条规则覆盖连接、慢查询、锁、复制、容量、磁盘余量、权限与备份；健康评分 + 五维得分 + 风险清单 + 修复 SQL。四种导出、五套交付模板，规则可维护、支持定时巡检。'),
+        h('p', null, `只读巡检 ${meta.typeCount ?? 23} 种数据库，${meta.totalRules ?? 161} 条规则覆盖连接、慢查询、锁、复制、容量、磁盘余量、权限与备份；健康评分 + 五维得分 + 风险清单 + 修复 SQL。四种导出、五套交付模板，规则可维护、支持定时巡检。`),
       )
 
       const repo = h(
@@ -2648,7 +3272,7 @@
         { className: 'db-about-block' },
         h('h3', null, '开源与仓库'),
         h('p', { className: 'db-about-link' }, 'GitHub：souvc/dsh-dbcheck · 开源协议 MIT'),
-        h('p', { className: 'db-about-note' }, '围绕「连库 → 采集 → 规则判定 → 评分 → 报告」设计，界面跟随 DSH 宿主主题。'),
+        h('p', { className: 'db-about-note' }, '围绕「连库 → 采集 → 规则判定 → 评分 → 报告」设计，界面跟随宿主主题明暗。'),
       )
 
       const contact = h(
@@ -2669,13 +3293,25 @@
         'div',
         { className: 'db-settings' },
         tabs,
-        tab === 'about' ? about : h(ChangelogTimeline, { versions: props.changelog?.versions ?? [], loading: props.changelog?.loading ?? false }),
+        h(
+          'div',
+          { className: 'db-settings-panel' },
+          tab === 'about' ? about : h(ChangelogTimeline, { versions: props.changelog?.versions ?? [], loading: props.changelog?.loading ?? false }),
+        ),
       )
     }
 
     /* ================= 主面板 ================= */
 
     function Panel() {
+      useEffect(() => {
+        syncTheme()
+
+        const timer = window.setInterval(syncTheme, 2000)
+
+        return () => window.clearInterval(timer)
+      }, [])
+
       const [meta, setMeta] = useState(null)
       const [sources, setSources] = useState([])
       const [runs, setRuns] = useState([])
@@ -3439,6 +4075,25 @@
         sources: sources.length,
         rules: ruleState.stats?.total ?? meta?.ruleStats?.total ?? meta?.totalRules ?? null,
       }
+      const viewLabel = (VIEWS.find(([key]) => key === view) ?? [null, '总览'])[1]
+      const railItem = (key, label, icon) => h(
+        'button',
+        {
+          type: 'button',
+          key,
+          className: `db-nav-item db-rail-item ${view === key ? 'is-active' : ''}`,
+          title: label,
+          onClick: () => {
+            setView(key)
+            if (key === 'rules' && !ruleState.rules.length) loadRules(ruleState.type, ruleState.product)
+            if (key === 'templates' && !templateState.templates.length) loadTemplates(templateState.format)
+            if (key === 'schedule') loadSchedules(true)
+          },
+        },
+        h('span', { className: 'db-nav-icon' }, h(Icon, { name: icon, size: 15 })),
+        h('span', { className: 'db-nav-label' }, label),
+        countsForRail[key] !== null ? h('i', { className: 'db-nav-badge' }, countsForRail[key]) : null,
+      )
 
       return h(
         'div',
@@ -3446,12 +4101,12 @@
         h('style', null, CSS),
 
         h(
-          'header',
-          { className: 'db-head' },
+          'aside',
+          { className: 'db-rail' },
           h(
             'div',
             { className: 'db-brand' },
-            h('div', { className: 'db-logo' }, h(Icon, { name: 'shield', size: 17 })),
+            h('span', { className: 'db-brand-mark' }, h(Icon, { name: 'shield', size: 16 })),
             h(
               'div',
               { className: 'db-brand-text' },
@@ -3459,153 +4114,126 @@
               h('span', null, meta ? `${meta.totalRules} 条规则 · 只读` : '只读巡检'),
             ),
           ),
-          h('span', { className: 'db-head-sep' }),
+          h('nav', { className: 'db-nav' }, VIEWS.map(([key, label, icon]) => railItem(key, label, icon))),
           h(
             'div',
-            { className: 'db-picker' },
+            { className: 'db-rail-foot' },
             h(
               'button',
-              { type: 'button', className: 'db-picker-btn', onClick: () => setMenu(menu === 'source' ? null : 'source') },
-              activeSource
-                ? h('span', { className: `db-type db-type-${TYPE_TONE[activeSource.type] ?? 'mysql'}` }, typeIcon(activeSource.type), TYPE_LABEL[activeSource.type] ?? activeSource.type)
-                : h('span', { className: 'db-type db-type-none' }, '未选择'),
-              h('span', { className: 'db-picker-name' }, activeSource ? activeSource.name : '选择数据源'),
-              h('span', { className: 'db-picker-host' }, activeSource ? (activeSource.type === 'sqlite' ? activeSource.database || activeSource.file : `${activeSource.host}${activeSource.port ? `:${activeSource.port}` : ''}`) : ''),
-              h(Icon, { name: 'down', size: 13 }),
-            ),
-            menu === 'source'
-              ? h(
-                'div',
-                { className: 'db-menu db-menu-source' },
-                sources.length
-                  ? h('div', { className: 'db-menu-label' }, '已配置')
-                  : null,
-                sources.map((source) => h(
-                  'button',
-                  {
-                    type: 'button',
-                    key: source.id,
-                    className: source.id === activeId ? 'is-on' : '',
-                    onClick: () => choose(source.id),
-                  },
-                  h('span', { className: `db-type db-type-${TYPE_TONE[source.type] ?? 'mysql'}` }, typeIcon(source.type), TYPE_LABEL[source.type] ?? source.type),
-                  h('b', null, source.name),
-                  h('em', null, source.type === 'sqlite' ? source.database || source.file : `${source.host}${source.port ? `:${source.port}` : ''}`),
-                )),
-                h('div', { className: 'db-menu-label' }, '演示实例'),
-                (meta?.demos ?? []).map((demo) => h(
-                  'button',
-                  {
-                    type: 'button',
-                    key: demo.id,
-                    onClick: () => choose(demo.id),
-                  },
-                  h('span', { className: `db-type db-type-${TYPE_TONE[demo.type] ?? 'mysql'}` }, typeIcon(demo.type), TYPE_LABEL[demo.type] ?? demo.type),
-                  h('b', null, demo.name),
-                )),
-                h('button', { type: 'button', className: 'db-menu-foot', onClick: () => { setMenu(null); setView('sources') } }, h(Icon, { name: 'sliders', size: 13 }), '管理数据源'),
-              )
-              : null,
-          ),
-          h('span', { className: 'db-spacer' }),
-          h('button', { type: 'button', className: 'db-btn db-btn-ghost', onClick: openRules, title: '规则库' }, h(Icon, { name: 'sliders', size: 14 }), h('span', { className: 'db-hide-sm' }, '规则')),
-          h(
-            'div',
-            { className: 'db-export-pop' },
-            h(
-              'button',
-              { type: 'button', className: 'db-btn', disabled: !result, onClick: () => setMenu(menu === 'export' ? null : 'export') },
-              h(Icon, { name: 'download', size: 14 }),
-              h('span', { className: 'db-hide-sm' }, '导出'),
-              h(Icon, { name: 'down', size: 11 }),
-            ),
-            menu === 'export' && result
-              ? h(
-                'div',
-                { className: 'db-menu db-menu-export' },
-                h('button', { type: 'button', onClick: () => exportAs('md') }, h(Icon, { name: 'download', size: 13 }), '下载 Markdown 报告'),
-                h('button', { type: 'button', onClick: () => exportAs('docx') }, h(Icon, { name: 'download', size: 13 }), '下载 Word 报告'),
-                h('button', { type: 'button', onClick: () => exportAs('pdf') }, h(Icon, { name: 'download', size: 13 }), '下载 PDF 报告'),
-                h('button', { type: 'button', onClick: () => exportAs('html') }, h(Icon, { name: 'external', size: 13 }), '打开 HTML 报告'),
-                h('button', { type: 'button', onClick: () => exportAs('copy') }, h(Icon, { name: 'copy', size: 13 }), '复制结论摘要'),
-              )
-              : null,
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'db-btn db-btn-primary db-run-btn',
-              onClick: () => {
-                if (busy && job) {
-                  setJob({ ...job })
-                  return
-                }
-
-                run()
+              {
+                type: 'button',
+                className: `db-nav-item db-rail-setting ${view === 'settings' ? 'is-active' : ''}`,
+                title: '设置：关于我们 / 更新历史',
+                onClick: () => {
+                  setView('settings')
+                  if (settingsTab === 'changelog' && !changelog.versions.length) loadChangelog()
+                },
               },
-              disabled: !activeId || (busy && !job),
-            },
-            busy ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'play', size: 13 }),
-            busy ? '巡检中' : '开始巡检',
+              h('span', { className: 'db-nav-icon' }, h(Icon, { name: 'gear', size: 14 })),
+              h('span', { className: 'db-nav-label' }, '设置'),
+            ),
+            h('span', { className: 'db-rail-ver' }, `v${meta?.version ?? '0.1.0'} · MIT`),
           ),
         ),
 
         h(
           'div',
-          { className: 'db-body' },
+          { className: 'db-main' },
           h(
-            'nav',
-            { className: 'db-rail' },
-            VIEWS.map(([key, label, icon]) => h(
-              'button',
-              {
-                type: 'button',
-                key,
-                className: `db-rail-item ${view === key ? 'is-active' : ''}`,
-                onClick: () => {
-                  setView(key)
-                  if (key === 'rules' && !ruleState.rules.length) loadRules(ruleState.type, ruleState.product)
-                  if (key === 'templates' && !templateState.templates.length) loadTemplates(templateState.format)
-                  if (key === 'schedule') loadSchedules(true)
-                },
-              },
-              h(Icon, { name: icon, size: 15 }),
-              h('span', null, label),
-              countsForRail[key] !== null ? h('i', null, countsForRail[key]) : null,
-            )),
+            'header',
+            { className: 'db-topbar' },
+            h(
+              'nav',
+              { className: 'db-crumb', 'aria-label': '面包屑' },
+              h('button', { type: 'button', className: 'db-crumb-link', onClick: () => setView('overview') }, '首页'),
+              h('i', { className: 'db-crumb-sep' }, '/'),
+              h('span', { className: 'db-crumb-current' }, viewLabel),
+            ),
             h(
               'div',
-              { className: 'db-rail-foot' },
+              { className: 'db-topbar-actions' },
+              h(
+                'div',
+                { className: 'db-picker' },
+                h(
+                  'button',
+                  { type: 'button', className: 'db-picker-btn', onClick: () => setMenu(menu === 'source' ? null : 'source') },
+                  activeSource
+                    ? h('span', { className: `db-type db-type-${TYPE_TONE[activeSource.type] ?? 'mysql'}` }, typeIcon(activeSource.type), TYPE_LABEL[activeSource.type] ?? activeSource.type)
+                    : h('span', { className: 'db-type db-type-none' }, '未选择'),
+                  h('span', { className: 'db-picker-name' }, activeSource ? activeSource.name : '选择数据源'),
+                  h(Icon, { name: 'down', size: 12 }),
+                ),
+                menu === 'source'
+                  ? h(
+                    'div',
+                    { className: 'db-menu db-menu-source' },
+                    sources.length ? h('div', { className: 'db-menu-label' }, '已配置') : null,
+                    sources.map((source) => h(
+                      'button',
+                      {
+                        type: 'button',
+                        key: source.id,
+                        className: source.id === activeId ? 'is-on' : '',
+                        onClick: () => choose(source.id),
+                      },
+                      h('span', { className: `db-type db-type-${TYPE_TONE[source.type] ?? 'mysql'}` }, typeIcon(source.type), TYPE_LABEL[source.type] ?? source.type),
+                      h('b', null, source.name),
+                      h('em', null, source.type === 'sqlite' ? source.database || source.file : `${source.host}${source.port ? `:${source.port}` : ''}`),
+                    )),
+                    h('div', { className: 'db-menu-label' }, '演示实例'),
+                    (meta?.demos ?? []).map((demo) => h(
+                      'button',
+                      { type: 'button', key: demo.id, onClick: () => choose(demo.id) },
+                      h('span', { className: `db-type db-type-${TYPE_TONE[demo.type] ?? 'mysql'}` }, typeIcon(demo.type), TYPE_LABEL[demo.type] ?? demo.type),
+                      h('b', null, demo.name),
+                    )),
+                    h('button', { type: 'button', className: 'db-menu-foot', onClick: () => { setMenu(null); setView('sources') } }, h(Icon, { name: 'sliders', size: 13 }), '管理数据源'),
+                  )
+                  : null,
+              ),
+              h('span', { className: 'db-vdiv' }),
               h(
                 'button',
                 {
                   type: 'button',
-                  className: `db-rail-setting ${view === 'settings' ? 'is-active' : ''}`,
-                  title: '设置：关于我们 / 更新历史',
+                  className: 'db-btn db-btn-primary',
                   onClick: () => {
-                    setView('settings')
-                    if (settingsTab === 'changelog' && !changelog.versions.length) loadChangelog()
+                    if (busy && job) {
+                      setJob({ ...job })
+                      return
+                    }
+
+                    run()
                   },
+                  disabled: !activeId || (busy && !job),
                 },
-                h(Icon, { name: 'gear', size: 14 }),
-                h('span', null, '设置'),
+                busy ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'play', size: 13 }),
+                busy ? '巡检中' : '开始巡检',
               ),
-              h('span', { className: 'db-rail-ver' }, `v${meta?.version ?? '0.1.0'} · 只读`),
             ),
           ),
+
           h(
-            'main',
-            { className: 'db-main' },
+            'div',
+            { className: 'db-body' },
             booting
               ? h('div', { className: 'db-booting' }, h('span', { className: 'db-spin db-spin-lg' }), '正在读取巡检数据…')
               : error && !result
-                ? h(Empty, {
-                  icon: 'alert',
-                  title: '面板没能连上巡检服务',
-                  desc: `${error}。确认插件已经启用，然后重试。`,
-                  children: h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => window.location.reload() }, '重新加载'),
-                })
+                ? h(
+                  Page,
+                  null,
+                  h(
+                    Card,
+                    null,
+                    h(Empty, {
+                      icon: 'alert',
+                      title: '面板没能连上巡检服务',
+                      desc: `${error}。确认插件已经启用，然后重试。`,
+                      children: h('button', { type: 'button', className: 'db-btn db-btn-primary', onClick: () => window.location.reload() }, '重新加载'),
+                    }),
+                  ),
+                )
                 : view === 'overview'
                   ? result
                     ? h(Overview, {
@@ -3619,24 +4247,32 @@
                       onExport: exportAs,
                       onCopy: async (value) => showToast((await copyText(value)) ? '已复制' : '复制失败', 'ok'),
                     })
-                    : h(Empty, {
-                      icon: 'shield',
-                      title: activeSource ? '这个数据源还没有巡检记录' : '先选一个数据源',
-                      desc: activeSource
-                        ? '跑一次只读巡检，几十秒就能拿到健康评分、风险清单和修复建议。'
-                        : '添加数据库连接，或先用演示实例看看效果。',
-                      children: [
-                        activeSource
-                          ? h('button', { key: 'run', type: 'button', className: 'db-btn db-btn-primary', onClick: () => run(), disabled: busy }, h(Icon, { name: 'play', size: 13 }), '立即巡检')
-                          : null,
-                        h('button', { key: 'sources', type: 'button', className: 'db-btn', onClick: () => setView('sources') }, h(Icon, { name: 'plus', size: 13 }), '管理数据源'),
-                        h('button', { key: 'demo', type: 'button', className: 'db-btn', onClick: () => run('demo-mysql', true) }, '跑一遍演示'),
-                      ],
-                    })
+                    : h(
+                      Page,
+                      null,
+                      h(
+                        Card,
+                        null,
+                        h(Empty, {
+                          icon: 'shield',
+                          title: activeSource ? '这个数据源还没有巡检记录' : '先选一个数据源',
+                          desc: activeSource
+                            ? '跑一次只读巡检，几十秒就能拿到健康评分、风险清单和修复建议。'
+                            : '添加数据库连接，或先用演示实例看看效果。',
+                          children: [
+                            activeSource
+                              ? h('button', { key: 'run', type: 'button', className: 'db-btn db-btn-primary', onClick: () => run(), disabled: busy }, h(Icon, { name: 'play', size: 13 }), '立即巡检')
+                              : null,
+                            h('button', { key: 'sources', type: 'button', className: 'db-btn', onClick: () => setView('sources') }, h(Icon, { name: 'plus', size: 13 }), '管理数据源'),
+                            h('button', { key: 'demo', type: 'button', className: 'db-btn', onClick: () => run('demo-mysql', true) }, '跑一遍演示'),
+                          ],
+                        }),
+                      ),
+                    )
                   : view === 'findings'
                     ? result
                       ? h(Findings, { findings, filters, onFilter: (patch) => setFilters((current) => ({ ...current, ...patch })), onOpen: openFinding })
-                      : h(Empty, { icon: 'list', title: '还没有可看的问题清单', desc: '先跑一次巡检。' })
+                      : h(Page, null, h(Card, null, h(Empty, { icon: 'list', title: '还没有可看的问题清单', desc: '先跑一次巡检。' })))
                     : view === 'facts'
                       ? result
                         ? h(Facts, {
@@ -3644,7 +4280,7 @@
                           expanded,
                           onToggle: (key) => setExpanded((current) => ({ ...current, [key]: current[key] === false })),
                         })
-                        : h(Empty, { icon: 'table', title: '还没有采集明细', desc: '先跑一次巡检。' })
+                        : h(Page, null, h(Card, null, h(Empty, { icon: 'table', title: '还没有采集明细', desc: '先跑一次巡检。' })))
                       : view === 'history'
                         ? h(History, { runs: allRuns, trendRuns: scopedRuns.length ? scopedRuns : allRuns, onOpen: openRun, onDelete: deleteRun })
                         : view === 'rules'
@@ -3705,23 +4341,23 @@
                                   onLoadChangelog: loadChangelog,
                                 })
                                 : h(Sources, {
-                          sources,
-                          demos: meta?.demos ?? [],
-                          drivers: meta?.drivers ?? {},
-                          onAdd: () => {
-                            setEditing(null)
-                            setDialog('source')
-                          },
-                          onEdit: (source) => {
-                            setEditing(source)
-                            setDialog('source')
-                          },
-                          onRun: (id) => run(id),
-                          onTest: testSource,
-                          onDelete: deleteSource,
-                          testing,
-                          testResults,
-                        }),
+                                  sources,
+                                  demos: meta?.demos ?? [],
+                                  drivers: meta?.drivers ?? {},
+                                  onAdd: () => {
+                                    setEditing(null)
+                                    setDialog('source')
+                                  },
+                                  onEdit: (source) => {
+                                    setEditing(source)
+                                    setDialog('source')
+                                  },
+                                  onRun: (id) => run(id),
+                                  onTest: testSource,
+                                  onDelete: deleteSource,
+                                  testing,
+                                  testResults,
+                                }),
           ),
         ),
 
@@ -3818,663 +4454,1183 @@
       return h(Icon, { name: 'database', size: 18 })
     }
 
-    /* ================= 样式 ================= */
-
     const CSS = `
-.db-root {
-  --db-bg: var(--dsw-alias-bg-base, #ffffff);
-  --db-surface: var(--dsw-alias-bg-layer-1, #ffffff);
-  --db-surface2: var(--dsw-alias-bg-layer-2, #f6f7f9);
-  --db-surface3: color-mix(in srgb, var(--dsw-alias-bg-layer-2, #f6f7f9) 62%, transparent);
-  --db-border: var(--dsw-alias-border-l1, #e6e8ec);
-  --db-border2: var(--dsw-alias-border-l2, #d5d9e0);
-  --db-text: var(--dsw-alias-label-primary, #17181b);
-  --db-text2: var(--dsw-alias-label-secondary, #62666e);
-  --db-text3: color-mix(in srgb, var(--db-text2) 58%, transparent);
-  --db-accent: color-mix(in oklab, var(--dsw-alias-brand-primary, #0f766e) 64%, #12a3a0);
-  --db-accent-2: color-mix(in oklab, var(--dsw-alias-brand-primary, #0f766e) 40%, #57d3c0);
-  --db-accent-soft: color-mix(in srgb, var(--db-accent) 10%, transparent);
-  --db-track: color-mix(in srgb, var(--db-border2) 55%, transparent);
-  --db-high: var(--dsw-alias-state-error-primary, #cf3f3f);
-  --db-medium: var(--dsw-alias-state-warn-primary, #bd7b16);
-  --db-low: var(--dsw-alias-state-business-primary, #2f6fd0);
-  --db-ok: var(--dsw-alias-state-success-primary, #24936a);
-  --db-info: color-mix(in srgb, var(--db-text2) 80%, transparent);
-  --db-r: 14px;
-  --db-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 28px -18px rgba(15, 23, 42, .35);
+:where(.db-root) {
+  --db-brand: #1890ff;
+  --db-brand-hover: #40a9ff;
+  --db-brand-active: #096dd9;
+  --db-brand-600: #0f7ad8;
+  --db-brand-50: #e6f7ff;
+  --db-brand-100: #bae7ff;
+  --db-page: #f0f2f5;
+  --db-surface: #ffffff;
+  --db-subtle: #fafafa;
+  --db-hover: #f5f5f5;
+  --db-hover-row: #e6f7ff;
+  --db-line: #e8e8e8;
+  --db-line-strong: #d9d9d9;
+  --db-split: #f0f0f0;
+  --db-text: rgba(0, 0, 0, .85);
+  --db-text-2: rgba(0, 0, 0, .65);
+  --db-text-3: rgba(0, 0, 0, .45);
+  --db-text-4: rgba(0, 0, 0, .25);
+  --db-danger: #ff4d4f;
+  --db-danger-bg: #fff1f0;
+  --db-warn: #faad14;
+  --db-warn-bg: #fffbe6;
+  --db-success: #52c41a;
+  --db-success-bg: #f6ffed;
+  --db-radius: 2px;
+  --db-hue-blue: #1890ff;
+  --db-hue-rose: #ff4d4f;
+  --db-hue-amber: #faad14;
+  --db-hue-green: #52c41a;
+  --db-hue-violet: #722ed1;
+  --db-hue-indigo: #2f54eb;
+  --db-hue-sky: #13c2c2;
+  --db-tone-high: #ff4d4f;
+  --db-tone-high-bg: #fff1f0;
+  --db-tone-medium: #d48806;
+  --db-tone-medium-bg: #fffbe6;
+  --db-tone-low: #0f7ad8;
+  --db-tone-low-bg: #e6f7ff;
+  --db-tone-info: rgba(0, 0, 0, .65);
+  --db-tone-info-bg: #fafafa;
+  --db-tone-ok: #389e0d;
+  --db-tone-ok-bg: #f6ffed;
+  --db-shadow-float: 0 6px 16px rgba(0, 0, 0, .08), 0 3px 6px -4px rgba(0, 0, 0, .12);
   position: relative;
   display: flex;
-  flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--db-bg);
+  background: var(--db-page);
   color: var(--db-text);
-  font: 13px/1.55 "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.5715;
+  font-family: inherit;
+  text-align: left;
   -webkit-font-smoothing: antialiased;
 }
-.db-root *, .db-root *::before, .db-root *::after { box-sizing: border-box; }
-.db-root :where(button) { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
-.db-root :where(button:disabled) { cursor: not-allowed; opacity: .5; }
-.db-root :where(input) { font: inherit; color: inherit; }
-.db-root h3, .db-root h4, .db-root p { margin: 0; }
-.db-root b, .db-root em, .db-root i, .db-root span { font-style: normal; }
-.db-root code, .db-root pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:where(.db-root) *,
+:where(.db-root) *::before,
+:where(.db-root) *::after { box-sizing: border-box; }
+:root[data-db-dark="1"] :where(.db-root) {
+  --db-page: #15171c;
+  --db-surface: #1d2027;
+  --db-subtle: #22262e;
+  --db-hover: #262a33;
+  --db-hover-row: #1b2f42;
+  --db-line: #2f343e;
+  --db-line-strong: #3c424e;
+  --db-split: #272b34;
+  --db-text: rgba(255, 255, 255, .88);
+  --db-text-2: rgba(255, 255, 255, .65);
+  --db-text-3: rgba(255, 255, 255, .45);
+  --db-text-4: rgba(255, 255, 255, .25);
+  --db-brand: #3c9eff;
+  --db-brand-hover: #63b2ff;
+  --db-brand-active: #1890ff;
+  --db-brand-600: #3c9eff;
+  --db-brand-50: #18293a;
+  --db-brand-100: #1f3a52;
+  --db-danger: #ff6b6c;
+  --db-danger-bg: #32201f;
+  --db-warn: #e2b04a;
+  --db-warn-bg: #2e2818;
+  --db-success: #6fce4a;
+  --db-success-bg: #1f2d1a;
+  --db-tone-high: #ff7a7b;
+  --db-tone-high-bg: #33211f;
+  --db-tone-medium: #e5b757;
+  --db-tone-medium-bg: #302918;
+  --db-tone-low: #5cb0ff;
+  --db-tone-low-bg: #18293a;
+  --db-tone-info: rgba(255, 255, 255, .65);
+  --db-tone-info-bg: #24272f;
+  --db-tone-ok: #7ed957;
+  --db-tone-ok-bg: #1f2d1a;
+  --db-shadow-float: 0 8px 24px rgba(0, 0, 0, .5);
+}
 
-/* 头部 */
-.db-head { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--db-border); background: color-mix(in srgb, var(--db-surface) 92%, transparent); flex: none; }
-.db-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.db-logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, var(--db-accent), color-mix(in oklab, var(--db-accent) 55%, #0b3b4a)); box-shadow: 0 4px 12px -6px var(--db-accent); }
-.db-brand-text { display: flex; flex-direction: column; line-height: 1.25; }
-.db-brand-text b { font-size: 13.5px; letter-spacing: .2px; }
-.db-brand-text span { font-size: 11px; color: var(--db-text3); }
-.db-head-sep { width: 1px; height: 20px; background: var(--db-border); margin: 0 2px; flex: none; }
-.db-picker { position: relative; min-width: 0; }
-.db-picker-btn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--db-border); border-radius: 9px; background: var(--db-surface); max-width: 340px; transition: border-color .15s, box-shadow .15s; }
-.db-picker-btn:hover { border-color: var(--db-border2); box-shadow: 0 1px 0 rgba(0,0,0,.02); }
-.db-picker-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
-.db-picker-host { font-size: 11px; color: var(--db-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
-.db-spacer { flex: 1; }
-.db-hide-sm { display: inline; }
+/* ---------- 骨架：左栏 200 + 顶栏 56 ---------- */
+.db-rail {
+  width: 200px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--db-surface);
+  border-right: 1px solid var(--db-line);
+}
+.db-brand {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--db-split);
+}
+.db-brand-mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--db-radius);
+  background: var(--db-brand);
+  color: #fff;
+}
+.db-brand-text { min-width: 0; display: flex; flex-direction: column; }
+.db-brand-text b { font-size: 14px; font-weight: 600; letter-spacing: .2px; color: var(--db-text); }
+.db-brand-text span { font-size: 11px; color: var(--db-text-3); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.db-nav::-webkit-scrollbar { width: 6px; }
+.db-nav::-webkit-scrollbar-thumb { background: var(--db-line-strong); border-radius: 3px; }
+.db-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 16px 0 24px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--db-text-2);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.db-nav-item:hover { background: var(--db-hover); color: var(--db-text); }
+.db-nav-item.is-active { background: var(--db-brand-50); color: var(--db-brand-active); font-weight: 500; }
+.db-nav-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--db-brand);
+}
+.db-nav-icon { display: inline-flex; flex: none; opacity: .9; }
+.db-nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-nav-badge {
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--db-page);
+  color: var(--db-text-3);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.db-nav-item.is-active .db-nav-badge { background: #fff; color: var(--db-brand-active); }
+:root[data-db-dark="1"] .db-nav-item.is-active .db-nav-badge { background: var(--db-surface); }
+.db-rail-foot {
+  flex: none;
+  border-top: 1px solid var(--db-split);
+  padding: 6px 0 10px;
+  display: flex;
+  flex-direction: column;
+}
+.db-rail-setting { padding-left: 24px; }
+.db-rail-ver { padding: 2px 24px 0; font-size: 11px; color: var(--db-text-4); font-variant-numeric: tabular-nums; }
 
-/* 类型徽标 */
-.db-type { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 4px; border-radius: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .2px; border: 1px solid transparent; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-icon { display: inline-flex; width: 13px; height: 13px; flex: none; }
-.db-icon svg { width: 13px; height: 13px; display: block; }
-.db-field-label { display: inline-flex; align-items: center; gap: 6px; }
-.db-type-mysql { color: #b26a00; background: color-mix(in srgb, #f0a30a 13%, transparent); border-color: color-mix(in srgb, #f0a30a 28%, transparent); }
-.db-type-pg { color: #2a62b6; background: color-mix(in srgb, #3b82f6 13%, transparent); border-color: color-mix(in srgb, #3b82f6 26%, transparent); }
-.db-type-lite { color: #6b53c4; background: color-mix(in srgb, #7c6cf0 13%, transparent); border-color: color-mix(in srgb, #7c6cf0 26%, transparent); }
-.db-type-ch { color: #0b7a65; background: color-mix(in srgb, #10a37f 13%, transparent); border-color: color-mix(in srgb, #10a37f 28%, transparent); }
-.db-type-redis { color: #b02a2a; background: color-mix(in srgb, #e04a4a 12%, transparent); border-color: color-mix(in srgb, #e04a4a 26%, transparent); }
-.db-type-oracle { color: #a83a2b; background: color-mix(in srgb, #c74634 12%, transparent); border-color: color-mix(in srgb, #c74634 26%, transparent); }
-.db-type-mssql { color: #a51f1f; background: color-mix(in srgb, #b91c1c 11%, transparent); border-color: color-mix(in srgb, #b91c1c 25%, transparent); }
-.db-type-dm { color: #6d28d9; background: color-mix(in srgb, #7c3aed 12%, transparent); border-color: color-mix(in srgb, #7c3aed 26%, transparent); }
-.db-type-mongo { color: #15803d; background: color-mix(in srgb, #16a34a 12%, transparent); border-color: color-mix(in srgb, #16a34a 26%, transparent); }
-.db-type-db2 { color: #1e40af; background: color-mix(in srgb, #1e40af 11%, transparent); border-color: color-mix(in srgb, #1e40af 24%, transparent); }
-.db-type-none { color: var(--db-text3); background: var(--db-surface2); border-color: var(--db-border); }
+.db-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.db-topbar {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+  background: var(--db-surface);
+  border-bottom: 1px solid var(--db-line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+  z-index: 5;
+}
+.db-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.db-crumb-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--db-text-3);
+  font: inherit;
+  cursor: pointer;
+}
+.db-crumb-link:hover { color: var(--db-brand); }
+.db-crumb-sep { color: var(--db-text-4); font-style: normal; }
+.db-crumb-current { color: var(--db-text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.db-vdiv { width: 1px; height: 18px; background: var(--db-line); }
+.db-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 24px 24px; }
+.db-body::-webkit-scrollbar { width: 8px; height: 8px; }
+.db-body::-webkit-scrollbar-thumb { background: var(--db-line-strong); border-radius: 4px; }
+.db-body::-webkit-scrollbar-track { background: transparent; }
+.db-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; width: 100%; }
+.db-booting { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 220px; color: var(--db-text-3); font-size: 13px; }
 
-/* 按钮 */
-.db-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--db-border); background: var(--db-surface); color: var(--db-text); font-size: 12.5px; white-space: nowrap; transition: background .14s, border-color .14s, transform .14s; }
-.db-btn:hover:not(:disabled) { background: var(--db-surface2); border-color: var(--db-border2); }
-.db-btn:active:not(:disabled) { transform: translateY(.5px); }
-.db-btn-primary { background: var(--db-accent); border-color: transparent; color: #fff; font-weight: 600; box-shadow: 0 4px 12px -8px var(--db-accent); }
-.db-btn-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--db-accent) 88%, #000); }
+/* ---------- 指标卡 ---------- */
+.db-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(184px, 1fr)); gap: 16px; }
+.db-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 92px;
+  padding: 14px 16px 12px;
+  background: var(--db-surface);
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  transition: border-color .15s ease;
+}
+.db-stat.is-click { cursor: pointer; }
+.db-stat.is-click:hover { border-color: var(--db-brand); }
+.db-stat.is-click:focus-visible { outline: 2px solid var(--db-brand-100); outline-offset: 1px; }
+.db-stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.db-stat-label { font-size: 12px; color: var(--db-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-stat-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--db-radius);
+  color: var(--db-chip);
+  background: color-mix(in srgb, var(--db-chip) 13%, transparent);
+}
+.db-stat-value {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--db-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.4px;
+}
+.db-stat-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--db-text-3); min-height: 20px; flex-wrap: wrap; }
+
+/* ---------- 卡片 ---------- */
+.db-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--db-surface);
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+}
+.db-card-head {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--db-split);
+}
+.db-card-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.db-card-heading h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--db-text); white-space: nowrap; }
+.db-card-sub { font-size: 12px; color: var(--db-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-card-extra { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--db-text-3); }
+.db-card-body { padding: 16px; min-width: 0; }
+.db-card-body.is-flush { padding: 0; }
+
+.db-grid-hero { display: grid; grid-template-columns: minmax(248px, .8fr) minmax(320px, 1.1fr) minmax(300px, 1fr); gap: 16px; align-items: stretch; }
+.db-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+
+/* ---------- 查询卡 ---------- */
+.db-filters { background: var(--db-surface); border: 1px solid var(--db-line); border-radius: var(--db-radius); padding: 10px 16px 0; }
+.db-filters-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 24px; }
+.db-filters .db-field { flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
+.db-filters .db-field-label { flex: none; width: 74px; text-align: right; font-size: 13px; color: var(--db-text-2); white-space: nowrap; }
+.db-filters .db-field > input,
+.db-filters .db-field > select,
+.db-filters .db-field > .db-search { flex: 1 1 auto; min-width: 0; }
+.db-filters .db-field > .db-tpl-presets { flex: 1 1 auto; min-width: 0; width: 100%; }
+.db-filters .db-field-wide { grid-column: span 2; }
+.db-filters .db-field-full { grid-column: 1 / -1; flex-direction: column; align-items: stretch; gap: 6px; }
+.db-filters .db-field-full .db-field-label { width: auto; text-align: left; }
+.db-filters-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px -16px 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--db-split);
+}
+.db-filters-btns { display: flex; align-items: center; gap: 8px; flex: none; }
+.db-filters-hint { font-size: 12px; color: var(--db-text-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.db-field-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--db-text-2); }
+.db-field-label em { color: var(--db-danger); font-style: normal; }
+.db-field-grow { flex: 1 1 auto; min-width: 0; }
+.db-field-port { flex: 0 0 108px; }
+.db-row { display: flex; gap: 12px; align-items: flex-end; }
+.db-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--db-line-strong);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  color: var(--db-text-3);
+  transition: border-color .15s ease;
+}
+.db-search:focus-within { border-color: var(--db-brand); }
+.db-search input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--db-text); font: inherit; font-size: 13px; }
+.db-search input::placeholder { color: var(--db-text-4); }
+
+/* ---------- 表单控件 ---------- */
+.db-root input[type="text"],
+.db-root input[type="password"],
+.db-root input[type="number"],
+.db-root input[type="time"],
+.db-root input[type="datetime-local"],
+.db-root input:not([type]),
+.db-root select,
+.db-root textarea {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--db-line-strong);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  color: var(--db-text);
+  font: inherit;
+  font-size: 13px;
+  outline: 0;
+  transition: border-color .15s ease;
+}
+.db-root select { padding-right: 26px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--db-text-3) 50%), linear-gradient(135deg, var(--db-text-3) 50%, transparent 50%); background-position: calc(100% - 14px) 14px, calc(100% - 9px) 14px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+.db-root input:focus, .db-root select:focus, .db-root textarea:focus { border-color: var(--db-brand); }
+.db-root input::placeholder, .db-root textarea::placeholder { color: var(--db-text-4); }
+.db-root input:disabled, .db-root select:disabled, .db-root textarea:disabled { background: var(--db-subtle); color: var(--db-text-4); cursor: not-allowed; }
+.db-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--db-text-2); cursor: pointer; padding-top: 4px; }
+.db-check input { width: 14px; height: 14px; accent-color: var(--db-brand); }
+.db-tip { margin: 0; font-size: 12px; line-height: 1.7; color: var(--db-text-3); }
+.db-tip-inline { display: flex; align-items: flex-start; gap: 6px; }
+.db-warn-inline { margin: 8px 0 0; padding: 8px 12px; border-radius: var(--db-radius); background: var(--db-warn-bg); color: var(--db-tone-medium); font-size: 12px; }
+.db-muted { color: var(--db-text-3); }
+.db-pad { padding: 4px 0; }
+.db-up { color: var(--db-success); font-size: 12px; }
+.db-down { color: var(--db-danger); font-size: 12px; }
+.db-num { font-variant-numeric: tabular-nums; color: var(--db-text-2); }
+.db-num-strong { font-variant-numeric: tabular-nums; font-weight: 600; }
+.db-code { display: inline-block; max-width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--db-text-2); background: var(--db-subtle); border: 1px solid var(--db-split); border-radius: var(--db-radius); padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.db-sep { width: 1px; height: 12px; background: var(--db-line); display: inline-block; }
+.db-spacer { flex: 1 1 auto; }
+.db-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.db-actions { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.db-cell-stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.db-cell-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--db-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-cell-sub { display: block; min-width: 0; font-size: 12px; color: var(--db-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-cell-inline { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.db-cell-inline .db-type { flex: none; }
+.db-cell-inline .db-ellipsis { max-width: 132px; }
+
+/* ---------- 按钮 ---------- */
+.db-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--db-line-strong);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  color: var(--db-text);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.db-btn:hover { color: var(--db-brand); border-color: var(--db-brand); }
+.db-btn:disabled { color: var(--db-text-4); border-color: var(--db-line); background: var(--db-subtle); cursor: not-allowed; }
+.db-btn-primary { background: var(--db-brand); border-color: var(--db-brand); color: #fff; }
+.db-btn-primary:hover { background: var(--db-brand-hover); border-color: var(--db-brand-hover); color: #fff; }
+.db-btn-primary:active { background: var(--db-brand-active); border-color: var(--db-brand-active); }
+.db-btn-primary:disabled { background: var(--db-brand-100); border-color: var(--db-brand-100); color: #fff; opacity: .7; }
+.db-btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.db-btn-xs { height: 26px; padding: 0 8px; font-size: 12px; }
 .db-btn-ghost { border-color: transparent; background: transparent; }
-.db-btn-ghost:hover:not(:disabled) { background: var(--db-surface2); border-color: transparent; }
-.db-btn-sm { height: 27px; padding: 0 9px; font-size: 12px; }
-.db-btn-xs { height: 24px; padding: 0 8px; font-size: 11.5px; border-radius: 7px; }
-.db-run-btn { height: 32px; padding: 0 14px; }
-.db-icon-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--db-text2); transition: background .14s, color .14s; }
-.db-icon-btn:hover { background: var(--db-surface2); color: var(--db-text); }
-.db-icon-btn-sm { width: 24px; height: 24px; }
+.db-icon-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--db-radius);
+  background: transparent;
+  color: var(--db-text-3);
+  cursor: pointer;
+}
+.db-icon-btn:hover { background: var(--db-hover); color: var(--db-text); }
+.db-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--db-brand);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.db-link:hover { color: var(--db-brand-hover); }
+.db-link:disabled { color: var(--db-text-4); cursor: not-allowed; }
+.db-link.is-danger { color: var(--db-danger); }
+.db-link.is-danger:hover { color: #ff7875; }
 
-/* 身体 */
-.db-body { flex: 1; display: flex; min-height: 0; }
-.db-rail { width: 158px; flex: none; display: flex; flex-direction: column; gap: 3px; padding: 14px 10px; border-right: 1px solid var(--db-border); background: color-mix(in srgb, var(--db-surface2) 45%, transparent); }
-.db-rail-item { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 9px; border-radius: 8px; color: var(--db-text2); font-size: 12.5px; text-align: left; transition: background .14s, color .14s; position: relative; }
-.db-rail-item span { flex: 1; }
-.db-rail-item i { font-size: 11px; color: var(--db-text3); background: var(--db-surface2); border-radius: 999px; padding: 0 6px; line-height: 16px; }
-.db-rail-item:hover { background: var(--db-surface2); color: var(--db-text); }
-.db-rail-item.is-active { background: var(--db-accent-soft); color: var(--db-accent); font-weight: 600; }
-.db-rail-item.is-active i { color: var(--db-accent); background: color-mix(in srgb, var(--db-accent) 12%, transparent); }
-.db-rail-item.is-active::before { content: ''; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 2.5px; border-radius: 2px; background: var(--db-accent); }
-.db-rail-foot { margin-top: auto; padding: 10px 2px 2px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--db-border); }
-.db-rail-setting { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--db-text2); font-size: 12.5px; text-align: left; transition: background .14s, color .14s; }
-.db-rail-setting span { flex: 1; }
-.db-rail-setting:hover { background: var(--db-surface2); color: var(--db-text); }
-.db-rail-setting.is-active { background: var(--db-accent-soft); color: var(--db-accent); font-weight: 600; }
-.db-rail-ver { padding: 0 8px; font-size: 10px; color: var(--db-text3); letter-spacing: .01em; }
-.db-main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 20px 30px; scrollbar-gutter: stable; }
-.db-main::-webkit-scrollbar { width: 8px; }
-.db-main::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--db-border2) 70%, transparent); border-radius: 4px; }
+/* ---------- 工具条 / 页签 ---------- */
+.db-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--db-subtle);
+  border-bottom: 1px solid var(--db-split);
+}
+.db-toolbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.db-toolbar-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.db-toolbar-title { font-size: 13px; font-weight: 500; color: var(--db-text); }
+.db-toolbar-count { font-size: 12px; color: var(--db-text-3); white-space: nowrap; }
+.db-tabs { display: flex; align-items: stretch; gap: 24px; height: 43px; overflow-x: auto; scrollbar-width: none; }
+.db-tabs::-webkit-scrollbar { display: none; }
+.db-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--db-text-2);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.db-tab:hover { color: var(--db-brand); }
+.db-tab.is-active { color: var(--db-brand); font-weight: 500; }
+.db-tab.is-active::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--db-brand); }
+.db-tab-count {
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--db-page);
+  color: var(--db-text-3);
+  font-size: 11px;
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.db-tab.is-active .db-tab-count { background: var(--db-brand-50); color: var(--db-brand-active); }
 
-/* 卡片 */
-.db-card { background: var(--db-surface); border: 1px solid var(--db-border); border-radius: var(--db-r); padding: 15px 16px; box-shadow: var(--db-shadow); min-width: 0; }
-.db-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.db-card-head h3 { font-size: 12.5px; font-weight: 600; letter-spacing: .2px; display: flex; align-items: center; gap: 5px; }
-.db-card-head .db-muted { margin-left: auto; }
-.db-card-desc { color: var(--db-text2); font-size: 12px; line-height: 1.7; }
-.db-muted { color: var(--db-text3); font-size: 11.5px; }
-.db-pad { padding: 10px 2px; }
-.db-link { font-size: 11.5px; color: var(--db-accent); display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
-.db-link:hover { text-decoration: underline; }
+/* ---------- 表格 ---------- */
+.db-table-wrap { width: 100%; overflow-x: auto; }
+.db-table-wrap::-webkit-scrollbar { height: 8px; }
+.db-table-wrap::-webkit-scrollbar-thumb { background: var(--db-line-strong); border-radius: 4px; }
+.db-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.db-table th {
+  height: 39px;
+  padding: 0 12px;
+  background: var(--db-subtle);
+  border-bottom: 1px solid var(--db-line);
+  color: var(--db-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.db-table td {
+  height: 44px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--db-split);
+  color: var(--db-text);
+  vertical-align: middle;
+  overflow: hidden;
+}
+.db-table th + th, .db-table td + td { border-left: 1px solid var(--db-split); }
+.db-table th:first-child, .db-table td:first-child { padding-left: 16px; }
+.db-table th:last-child, .db-table td:last-child { padding-right: 16px; }
+.db-table tbody tr:last-child td { border-bottom: 0; }
+.db-table tbody tr:hover td { background: var(--db-hover-row); }
+.db-table tr.is-click { cursor: pointer; }
+.db-table .is-right { text-align: right; }
 
-/* 总览 */
-.db-overview { display: flex; flex-direction: column; gap: 14px; }
-.db-hero { display: grid; grid-template-columns: minmax(230px, 1.05fr) minmax(300px, 1.4fr) minmax(210px, .95fr); gap: 14px; }
-.db-dim-card, .db-risk-card { display: flex; flex-direction: column; }
-.db-dim-card .db-weight-note, .db-risk-card .db-risk-summary { margin-top: auto; }
-.db-score-card { display: flex; flex-direction: column; align-items: center; gap: 10px; position: relative; overflow: hidden; }
-.db-score-card::after { content: ''; position: absolute; inset: -40% -55% auto auto; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, var(--db-accent-soft), transparent 68%); pointer-events: none; }
-.db-score-head { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.db-eyebrow { font-size: 10.5px; letter-spacing: .12em; color: var(--db-text3); text-transform: uppercase; }
-.db-score-name { font-size: 12.5px; font-weight: 600; margin-top: 2px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-ring { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.db-ring-dial { position: relative; display: grid; place-items: center; }
-.db-ring-center { position: absolute; display: flex; flex-direction: column; align-items: center; line-height: 1; }
-.db-ring-center b { font-size: 38px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.db-ring-center span { font-size: 10.5px; color: var(--db-text3); margin-top: 3px; }
-.db-ring-foot { position: static; }
-.db-ring-foot em { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--db-surface2); color: var(--db-text2); }
-.db-score-meta { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--db-text3); text-align: center; }
-.db-up { color: var(--db-ok); }
-.db-down { color: var(--db-high); }
-.db-demo-note { font-size: 10px; color: var(--db-medium); background: color-mix(in srgb, var(--db-medium) 10%, transparent); border-radius: 5px; padding: 1px 7px; }
+/* ---------- 分页 ---------- */
+.db-pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--db-split);
+}
+.db-pager-info { font-size: 12px; color: var(--db-text-3); }
+.db-pager-info b { color: var(--db-text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.db-pager-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.db-pager-size { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--db-text-3); }
+.db-pager-size select { width: auto; height: 26px; padding: 0 22px 0 8px; font-size: 12px; background-position: calc(100% - 12px) 11px, calc(100% - 7px) 11px; }
+.db-pager-pages { display: flex; align-items: center; gap: 4px; }
+.db-pager-num {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  color: var(--db-text-2);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.db-pager-num:hover { border-color: var(--db-brand); color: var(--db-brand); }
+.db-pager-num.is-active { background: var(--db-brand); border-color: var(--db-brand); color: #fff; }
+.db-pager-num:disabled { color: var(--db-text-4); border-color: var(--db-line); cursor: not-allowed; }
+.db-pager-num.is-gap { border-color: transparent; background: none; color: var(--db-text-4); cursor: default; }
 
-.db-dims { display: flex; flex-direction: column; gap: 9px; }
-.db-dim { display: grid; grid-template-columns: 40px 1fr 30px auto; align-items: center; gap: 8px; }
-.db-dim-name { font-size: 11.5px; color: var(--db-text2); white-space: nowrap; }
-.db-dim-bar { height: 6px; border-radius: 99px; background: var(--db-surface2); overflow: hidden; }
-.db-dim-bar i { display: block; height: 100%; border-radius: inherit; transition: width 800ms cubic-bezier(.22,.61,.36,1); }
-.db-dim-score { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
-.db-dim-counts { display: flex; gap: 5px; min-width: 66px; justify-content: flex-end; }
-.db-dim-counts em, .db-run-counts em { font-size: 10px; padding: 0 5px; border-radius: 4px; line-height: 15px; }
-.db-c-high { color: var(--db-high); background: color-mix(in srgb, var(--db-high) 10%, transparent); }
-.db-c-medium { color: var(--db-medium); background: color-mix(in srgb, var(--db-medium) 12%, transparent); }
-.db-c-low { color: var(--db-low); background: color-mix(in srgb, var(--db-low) 10%, transparent); }
-.db-weight-note { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--db-border); font-size: 10px; color: var(--db-text3); }
+/* ---------- 标签 / 状态 ---------- */
+.db-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--db-radius);
+  background: var(--db-tone-info-bg);
+  color: var(--db-tone-info);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.db-pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: var(--db-radius); background: var(--db-tone-info-bg); color: var(--db-tone-info); font-size: 11px; }
+.db-tone-high { --tone: var(--db-tone-high); --tone-bg: var(--db-tone-high-bg); --tone-solid: #ff4d4f; color: var(--tone); }
+.db-tone-medium { --tone: var(--db-tone-medium); --tone-bg: var(--db-tone-medium-bg); --tone-solid: #faad14; color: var(--tone); }
+.db-tone-low { --tone: var(--db-tone-low); --tone-bg: var(--db-tone-low-bg); --tone-solid: #1890ff; color: var(--tone); }
+.db-tone-info { --tone: var(--db-tone-info); --tone-bg: var(--db-tone-info-bg); --tone-solid: #bfbfbf; color: var(--tone); }
+.db-tone-ok, .db-tone-healthy { --tone: var(--db-tone-ok); --tone-bg: var(--db-tone-ok-bg); --tone-solid: #52c41a; color: var(--tone); }
+.db-tone-critical { --tone: var(--db-tone-high); --tone-bg: var(--db-tone-high-bg); --tone-solid: #ff4d4f; color: var(--tone); }
+.db-tone-custom { --tone: var(--db-brand-600); --tone-bg: var(--db-brand-50); --tone-solid: var(--db-brand); color: var(--tone); }
+.db-tag.db-tone-high, .db-tag.db-tone-medium, .db-tag.db-tone-low, .db-tag.db-tone-info,
+.db-tag.db-tone-ok, .db-tag.db-tone-healthy, .db-tag.db-tone-critical, .db-tag.db-tone-custom { background: var(--tone-bg); color: var(--tone); }
+.db-pill.db-tone-high, .db-pill.db-tone-medium, .db-pill.db-tone-low, .db-pill.db-tone-info,
+.db-pill.db-tone-ok, .db-pill.db-tone-healthy, .db-pill.db-tone-critical { background: var(--tone-bg); color: var(--tone); }
+.db-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--db-text-2); }
+.db-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--db-text-4); flex: none; }
+.db-dot-ok { background: #52c41a; }
+.db-dot-warn { background: #faad14; }
+.db-dot-bad { background: #ff4d4f; }
+.db-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--tone-solid, var(--db-text-4)); }
+.db-sev-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--tone-solid, var(--db-text-4)); }
+.db-demo-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: var(--db-radius); background: var(--db-page); color: var(--db-text-3); font-size: 11px; font-style: normal; }
+.db-chip-schedule { background: var(--db-warn-bg); color: var(--db-tone-medium); }
 
-.db-risk-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--db-surface2); margin-bottom: 12px; }
-.db-risk-bar i { display: block; height: 100%; }
-.db-risk-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
-.db-risk-tile { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--db-border); background: var(--db-surface); text-align: left; transition: border-color .14s, background .14s; }
-.db-risk-tile:hover { border-color: var(--db-border2); background: var(--db-surface2); }
-.db-risk-tile i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.db-risk-tile b { font-size: 15px; font-variant-numeric: tabular-nums; }
-.db-risk-tile span { font-size: 10.5px; color: var(--db-text3); }
-.db-risk-summary { margin-top: 11px; font-size: 11.5px; color: var(--db-text2); line-height: 1.6; }
+/* ---------- 评分环 / 维度 / 风险 ---------- */
+.db-score-card .db-card-body { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 16px 16px; }
+.db-score-name { max-width: 100%; font-size: 13px; color: var(--db-text-2); display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-demo-note { font-size: 11px; color: var(--db-tone-medium); background: var(--db-warn-bg); padding: 0 5px; border-radius: var(--db-radius); }
+.db-ring { display: flex; flex-direction: column; align-items: center; gap: 8px; --db-grade: var(--db-brand); }
+.db-grade-healthy { --db-grade: #52c41a; }
+.db-grade-low { --db-grade: #1890ff; }
+.db-grade-medium { --db-grade: #faad14; }
+.db-grade-high, .db-grade-critical { --db-grade: #ff4d4f; }
+.db-ring-dial { position: relative; width: 136px; height: 136px; }
+.db-ring-dial svg { display: block; }
+.db-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.db-ring-center b { font-size: 36px; font-weight: 500; line-height: 1; color: var(--db-text); font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+.db-ring-center span { font-size: 12px; color: var(--db-text-3); }
+.db-ring-foot em { font-style: normal; font-size: 12px; color: var(--db-text-2); padding: 1px 8px; border-radius: var(--db-radius); background: var(--db-page); }
+.db-score-meta { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--db-text-3); text-align: center; }
 
-.db-grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
-.db-top-list { display: flex; flex-direction: column; gap: 2px; }
-.db-top-row { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 10px; padding: 9px 6px; border-radius: 8px; text-align: left; border-bottom: 1px solid transparent; }
-.db-top-row:hover { background: var(--db-surface2); }
-.db-top-row i { width: 6px; height: 6px; border-radius: 50%; }
+.db-dims { display: flex; flex-direction: column; gap: 12px; }
+.db-dim { display: grid; grid-template-columns: 44px minmax(0, 1fr) 34px 82px; align-items: center; gap: 10px; }
+.db-dim-name { font-size: 12px; color: var(--db-text-2); }
+.db-dim-bar { height: 6px; border-radius: 3px; background: var(--db-page); overflow: hidden; }
+.db-dim-bar i { display: block; height: 100%; border-radius: 3px; background: var(--tone-solid, var(--db-brand)); transition: width .6s ease; }
+.db-dim-score { font-size: 12px; color: var(--db-text); text-align: right; font-variant-numeric: tabular-nums; }
+.db-dim-counts { display: inline-flex; gap: 6px; justify-content: flex-end; font-size: 10.5px; white-space: nowrap; min-width: 0; }
+.db-dim-counts em { font-style: normal; }
+.db-c-high { color: var(--db-tone-high); }
+.db-c-medium { color: var(--db-tone-medium); }
+.db-weight-note { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--db-line); font-size: 11px; color: var(--db-text-4); }
+
+.db-risk-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--db-page); }
+.db-risk-bar i { background: var(--tone-solid, var(--db-brand)); }
+.db-risk-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+.db-risk-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .15s ease;
+}
+.db-risk-tile:hover { border-color: var(--db-brand); }
+.db-risk-tile i { width: 6px; height: 6px; border-radius: 50%; background: var(--tone-solid, var(--db-text-4)); }
+.db-risk-tile b { font-size: 18px; font-weight: 600; line-height: 1.2; color: var(--db-text); font-variant-numeric: tabular-nums; }
+.db-risk-tile span { font-size: 11px; color: var(--db-text-3); }
+.db-risk-summary { margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--db-line); font-size: 12px; line-height: 1.7; color: var(--db-text-2); }
+
+.db-top-list { display: flex; flex-direction: column; }
+.db-top-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--db-split);
+  background: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.db-top-row:last-child { border-bottom: 0; }
+.db-top-row:hover .db-top-main b { color: var(--db-brand); }
 .db-top-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.db-top-main b { font-size: 12px; font-weight: 600; }
-.db-top-main em { font-size: 11px; color: var(--db-text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-top-dim { font-size: 10.5px; color: var(--db-text3); border: 1px solid var(--db-border); border-radius: 5px; padding: 0 6px; }
+.db-top-main b { font-size: 13px; font-weight: 500; color: var(--db-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-top-main em { font-size: 12px; font-style: normal; color: var(--db-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-top-dim { font-size: 11px; color: var(--db-text-3); background: var(--db-page); padding: 1px 6px; border-radius: var(--db-radius); white-space: nowrap; }
 
-.db-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.db-metric-foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; gap: 12px; border-top: 1px dashed var(--db-border); font-size: 10px; color: var(--db-text3); }
-.db-metric-foot span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.db-metric-foot .db-dot { position: static; margin: 0; }
-.db-metric-foot em { margin-left: auto; font-style: normal; color: var(--db-text3); }
-.db-metric-card { display: flex; flex-direction: column; }
-.db-metric { position: relative; padding: 9px 10px; border-radius: 9px; background: var(--db-surface2); display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.db-metric-label { font-size: 10.5px; color: var(--db-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-metric b { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.db-metric em { font-size: 10px; color: var(--db-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-dot { position: absolute; top: 9px; right: 9px; width: 5px; height: 5px; border-radius: 50%; }
+.db-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+.db-metric { position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 8px 10px; background: var(--db-subtle); border: 1px solid var(--db-split); border-radius: var(--db-radius); }
+.db-metric-label { font-size: 11px; color: var(--db-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-metric b { font-size: 15px; font-weight: 600; color: var(--db-text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-metric em { font-size: 11px; font-style: normal; color: var(--db-text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-metric > i { position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--tone-solid, var(--db-text-4)); }
+.db-metric-foot { display: flex; align-items: center; gap: 16px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--db-line); font-size: 11px; color: var(--db-text-3); }
+.db-metric-foot span { display: inline-flex; align-items: center; gap: 5px; }
 
-.db-kv { display: flex; flex-direction: column; }
-.db-kv-row { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--db-border); font-size: 12px; }
-.db-kv-row:last-child { border-bottom: 0; }
-.db-kv-row span { color: var(--db-text3); }
-.db-kv-row b { font-weight: 500; overflow-wrap: anywhere; }
-.db-export-card { display: flex; flex-direction: column; }
-.db-export-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; padding-top: 12px; }
-.db-warn-inline { margin-top: 8px; font-size: 11px; color: var(--db-medium); }
+.db-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.db-kv-row { display: grid; grid-template-columns: 168px minmax(0, 1fr); align-items: baseline; gap: 8px; min-width: 0; }
+.db-kv-row > span { font-size: 12px; color: var(--db-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-kv-row > b { font-size: 13px; font-weight: 400; color: var(--db-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* 徽标 */
-.db-tag { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 5px; font-size: 10.5px; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
-.db-tone-high { color: var(--db-high); background: color-mix(in srgb, var(--db-high) 11%, transparent); border-color: color-mix(in srgb, var(--db-high) 24%, transparent); }
-.db-tone-medium { color: var(--db-medium); background: color-mix(in srgb, var(--db-medium) 12%, transparent); border-color: color-mix(in srgb, var(--db-medium) 24%, transparent); }
-.db-tone-low { color: var(--db-low); background: color-mix(in srgb, var(--db-low) 10%, transparent); border-color: color-mix(in srgb, var(--db-low) 22%, transparent); }
-.db-tone-info { color: var(--db-text2); background: var(--db-surface2); border-color: var(--db-border); }
-.db-tone-ok { color: var(--db-ok); background: color-mix(in srgb, var(--db-ok) 11%, transparent); border-color: color-mix(in srgb, var(--db-ok) 22%, transparent); }
-.db-tone-custom { color: var(--db-accent); background: var(--db-accent-soft); border-color: color-mix(in srgb, var(--db-accent) 22%, transparent); }
-.db-tone-high.db-dot, .db-dot.db-tone-high { background: var(--db-high); border: 0; }
-.db-dot.db-tone-medium { background: var(--db-medium); border: 0; }
-.db-dot.db-tone-ok { background: var(--db-ok); border: 0; }
-.db-risk-bar .db-tone-high, .db-top-row .db-tone-high, .db-risk-tile .db-tone-high { background: var(--db-high); border: 0; color: transparent; }
-.db-risk-bar .db-tone-medium, .db-top-row .db-tone-medium, .db-risk-tile .db-tone-medium { background: var(--db-medium); border: 0; color: transparent; }
-.db-risk-bar .db-tone-low, .db-top-row .db-tone-low, .db-risk-tile .db-tone-low { background: var(--db-low); border: 0; color: transparent; }
-.db-risk-bar .db-tone-info, .db-top-row .db-tone-info, .db-risk-tile .db-tone-info { background: var(--db-text3); border: 0; color: transparent; }
-.db-dim-bar .db-tone-ok { background: var(--db-ok); }
-.db-dim-bar .db-tone-medium { background: var(--db-medium); }
-.db-dim-bar .db-tone-high { background: var(--db-high); }
-.db-grade-healthy .db-ring-foot em { color: var(--db-ok); background: color-mix(in srgb, var(--db-ok) 12%, transparent); }
-.db-grade-low .db-ring-foot em { color: var(--db-low); background: color-mix(in srgb, var(--db-low) 12%, transparent); }
-.db-grade-medium .db-ring-foot em { color: var(--db-medium); background: color-mix(in srgb, var(--db-medium) 12%, transparent); }
-.db-grade-high .db-ring-foot em, .db-grade-critical .db-ring-foot em { color: var(--db-high); background: color-mix(in srgb, var(--db-high) 12%, transparent); }
+/* ---------- 采集明细 ---------- */
+.db-warn-card .db-card-body ul { margin: 0; padding-left: 18px; color: var(--db-text-2); font-size: 12px; line-height: 1.9; }
+.db-chapter { overflow: hidden; }
+.db-chapter-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--db-text-3);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.db-chapter-head:hover { background: var(--db-subtle); }
+.db-chapter-head h3 { margin: 0; flex: 1 1 auto; font-size: 13px; font-weight: 500; color: var(--db-text); }
+.db-chapter-head .db-muted { font-size: 12px; }
+.db-chapter-body { padding: 12px 16px 16px; border-top: 1px solid var(--db-split); }
+.db-chapter-body.is-flush { padding: 0; border-top: 1px solid var(--db-split); }
 
-/* 工具条 */
-.db-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-.db-seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--db-surface2); border-radius: 9px; }
-.db-seg button { display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 9px; border-radius: 7px; font-size: 12px; color: var(--db-text2); }
-.db-seg button i { font-size: 10px; color: var(--db-text3); }
-.db-seg button:hover { color: var(--db-text); }
-.db-seg button.is-active { background: var(--db-surface); color: var(--db-text); font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,.08); }
-.db-seg-block { display: flex; margin-bottom: 14px; }
-.db-seg-block button { flex: 1; justify-content: center; height: 30px; }
-.db-search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 1px solid var(--db-border); border-radius: 8px; background: var(--db-surface); color: var(--db-text3); flex: 1; min-width: 150px; max-width: 260px; }
-.db-search:focus-within { border-color: var(--db-accent); box-shadow: 0 0 0 3px var(--db-accent-soft); }
-.db-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 12px; }
-.db-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.db-chips button { height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--db-border); font-size: 11.5px; color: var(--db-text2); background: var(--db-surface); }
-.db-chips button:hover { border-color: var(--db-border2); }
-.db-chips button.is-on { background: var(--db-accent-soft); border-color: color-mix(in srgb, var(--db-accent) 30%, transparent); color: var(--db-accent); font-weight: 600; }
+/* ---------- 趋势 ---------- */
+.db-trend { display: flex; flex-direction: column; gap: 8px; }
+.db-trend svg { display: block; width: 100%; height: 158px; }
+.db-trend circle { fill: var(--tone-solid, var(--db-brand)); stroke: var(--db-surface); stroke-width: 1; }
+.db-trend-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--db-text-4); }
+.db-trend-empty { display: grid; place-items: center; min-height: 120px; color: var(--db-text-3); font-size: 12px; background: var(--db-subtle); border-radius: var(--db-radius); }
 
-/* 问题清单 */
-.db-issue-list { display: flex; flex-direction: column; gap: 8px; }
-.db-issue { display: grid; grid-template-columns: 52px 1fr auto 16px; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--db-border); border-radius: 12px; background: var(--db-surface); text-align: left; transition: border-color .14s, transform .14s, box-shadow .14s; }
-.db-issue:hover { border-color: color-mix(in srgb, var(--db-accent) 34%, var(--db-border)); box-shadow: 0 6px 20px -16px var(--db-accent); transform: translateY(-1px); }
-.db-issue-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.db-issue-main b { font-size: 12.8px; font-weight: 600; }
-.db-issue-main em { font-size: 11.5px; color: var(--db-text2); line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.db-issue-main code { font-size: 10.5px; color: var(--db-text3); background: var(--db-surface2); border-radius: 4px; padding: 1px 5px; max-width: max-content; max-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.db-issue-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.db-issue-meta i { font-size: 10.5px; color: var(--db-text2); background: var(--db-surface2); border-radius: 4px; padding: 0 6px; }
-.db-issue-meta small { font-size: 9.5px; color: var(--db-text3); }
-.db-issue > svg { color: var(--db-text3); }
+/* ---------- 空状态 ---------- */
+.db-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 24px; text-align: center; }
+.db-empty-icon { width: 48px; height: 48px; display: grid; place-items: center; border: 1px dashed var(--db-line-strong); border-radius: var(--db-radius); color: var(--db-text-4); }
+.db-empty h3 { margin: 4px 0 0; font-size: 14px; font-weight: 500; color: var(--db-text-2); }
+.db-empty p { margin: 0; max-width: 420px; font-size: 12px; line-height: 1.7; color: var(--db-text-3); }
+.db-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 
-/* 明细 */
-.db-facts { display: flex; flex-direction: column; gap: 10px; }
-.db-chapter { padding: 0; overflow: hidden; }
-.db-chapter-head { display: flex; align-items: center; gap: 9px; width: 100%; padding: 13px 16px; text-align: left; }
-.db-chapter-head:hover { background: var(--db-surface2); }
-.db-chapter-head h3 { font-size: 12.5px; font-weight: 600; }
-.db-chapter-head .db-muted { margin-left: auto; }
-.db-chapter > .db-kv, .db-chapter > .db-table-wrap, .db-chapter > .db-pad { padding: 2px 16px 14px; }
-.db-table-wrap { overflow-x: auto; }
-.db-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.db-table th { text-align: left; font-weight: 600; color: var(--db-text3); padding: 6px 8px; border-bottom: 1px solid var(--db-border); white-space: nowrap; background: var(--db-surface2); }
-.db-table td { padding: 6px 8px; border-bottom: 1px dashed var(--db-border); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-table tr:last-child td { border-bottom: 0; }
-.db-warn-card { border-color: color-mix(in srgb, var(--db-medium) 30%, var(--db-border)); }
-.db-warn-card ul { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--db-text2); display: flex; flex-direction: column; gap: 4px; }
+/* ---------- 数据源类型徽标 ---------- */
+.db-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 4px;
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  background: var(--db-subtle);
+  color: var(--db-text-2);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.db-type-none { padding: 0 8px; color: var(--db-text-4); }
+.db-icon { display: inline-flex; width: 16px; height: 16px; flex: none; }
+.db-icon svg { width: 16px; height: 16px; display: block; border-radius: 3px; }
 
-/* 历史 */
-.db-history { display: flex; flex-direction: column; gap: 14px; }
-.db-trend { display: flex; flex-direction: column; gap: 6px; }
-.db-trend svg { width: 100%; height: 132px; display: block; }
-.db-trend circle.db-tone-high { fill: var(--db-high); }
-.db-trend circle.db-tone-medium { fill: var(--db-medium); }
-.db-trend circle.db-tone-low { fill: var(--db-low); }
-.db-trend circle.db-tone-ok { fill: var(--db-ok); }
-.db-trend-foot { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--db-text3); }
-.db-trend-empty { padding: 26px 0; text-align: center; font-size: 12px; color: var(--db-text3); }
-.db-run-list { display: flex; flex-direction: column; gap: 7px; }
-.db-run { display: grid; grid-template-columns: 46px 1fr auto auto auto; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); }
-.db-run:hover { border-color: var(--db-border2); }
-.db-run-score { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
-.db-grade-healthy .db-run-score, .db-run-score.db-grade-healthy { color: var(--db-ok); }
-.db-run-score.db-grade-low { color: var(--db-low); }
-.db-run-score.db-grade-medium { color: var(--db-medium); }
-.db-run-score.db-grade-high, .db-run-score.db-grade-critical { color: var(--db-high); }
-.db-run-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.db-run-main b { font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
-.db-run-main span { font-size: 10.5px; color: var(--db-text3); }
-.db-run-counts { display: flex; gap: 5px; }
-.db-run-actions { display: flex; align-items: center; gap: 4px; }
-.db-demo-chip { font-size: 9.5px; color: var(--db-medium); border: 1px solid color-mix(in srgb, var(--db-medium) 30%, transparent); border-radius: 4px; padding: 0 4px; }
+/* ---------- 数据源页 ---------- */
+.db-demo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
+.db-demo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.db-demo:hover { border-color: var(--db-brand); background: var(--db-brand-50); }
+.db-demo b { font-size: 13px; font-weight: 500; color: var(--db-text); }
+.db-demo em { font-size: 11px; font-style: normal; color: var(--db-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.db-demo-go { display: inline-flex; align-items: center; gap: 3px; margin-top: 2px; font-size: 11px; color: var(--db-brand); }
+.db-demo-more { display: flex; justify-content: center; margin-top: 12px; }
+.db-test-list { display: flex; flex-direction: column; gap: 8px; }
+.db-test-result { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--db-radius); font-size: 12px; border: 1px solid transparent; }
+.db-test-result.is-ok { background: var(--db-success-bg); color: var(--db-tone-ok); border-color: color-mix(in srgb, var(--db-success) 30%, transparent); }
+.db-test-result.is-bad { background: var(--db-danger-bg); color: var(--db-tone-high); border-color: color-mix(in srgb, var(--db-danger) 30%, transparent); }
+.db-test-result b { font-weight: 500; }
+.db-test-result span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-driver-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--db-line); font-size: 11px; color: var(--db-text-3); }
+.db-driver-strip i { display: inline-flex; align-items: center; gap: 4px; font-style: normal; }
+.db-driver-strip i::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--db-text-4); }
+.db-driver-strip i.is-ok::before { background: #52c41a; }
+.db-driver-strip i.is-bad::before { background: #ff4d4f; }
+.db-driver-strip em { flex-basis: 100%; font-style: normal; color: var(--db-text-4); }
+.db-search-empty { margin: 0; font-size: 12px; color: var(--db-text-3); }
 
-/* 数据源 */
-.db-sources { display: flex; flex-direction: column; gap: 14px; }
-.db-source-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.db-source-head h3 { font-size: 14px; font-weight: 650; }
-.db-source-head p { margin-top: 3px; font-size: 11.5px; color: var(--db-text3); }
-.db-source-head-sub { margin-top: 6px; }
-.db-sources-body { display: flex; flex-direction: column; gap: 14px; }
-.db-head-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.db-head-actions .db-search-sm { margin-left: 0; }
-.db-search-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.db-search-row .db-search { max-width: 320px; }
-.db-search-row .db-muted { margin-left: auto; }
-.db-search-empty { padding: 18px 12px; border: 1px dashed var(--db-border); border-radius: 10px; color: var(--db-text3); font-size: 12px; text-align: center; }
-.db-source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.db-source { display: flex; flex-direction: column; gap: 6px; padding: 13px 14px; border: 1px solid var(--db-border); border-radius: 12px; background: var(--db-surface); }
-.db-source:hover { border-color: var(--db-border2); }
-.db-source-top { display: flex; align-items: center; gap: 7px; }
-.db-source-top b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-source-top .db-tag { margin-left: auto; }
-.db-source-host { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; color: var(--db-text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-source-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10.5px; color: var(--db-text3); }
-.db-source-note { font-size: 11px; color: var(--db-text3); }
-.db-source-actions { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
-.db-test-result { font-size: 11px; border-radius: 7px; padding: 6px 9px; margin-top: 4px; }
-.db-test-result.is-ok { color: var(--db-ok); background: color-mix(in srgb, var(--db-ok) 9%, transparent); }
-.db-test-result.is-bad { color: var(--db-high); background: color-mix(in srgb, var(--db-high) 9%, transparent); }
-.db-demo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 9px; }
-.db-demo { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px; border: 1px dashed var(--db-border2); border-radius: 11px; background: color-mix(in srgb, var(--db-surface2) 40%, transparent); text-align: left; transition: border-color .14s, background .14s; }
-.db-demo:hover { border-color: var(--db-accent); background: var(--db-accent-soft); }
-.db-demo b { font-size: 12.5px; }
-.db-demo em { font-size: 10.5px; color: var(--db-text3); font-family: ui-monospace, Menlo, monospace; }
-.db-demo-go { margin-top: 4px; font-size: 11px; color: var(--db-accent); display: inline-flex; align-items: center; gap: 3px; }
-.db-driver-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--db-text3); border-top: 1px dashed var(--db-border); padding-top: 10px; }
-.db-driver-strip i { font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: var(--db-surface2); }
-.db-driver-strip i.is-ok { color: var(--db-ok); }
-.db-driver-strip i.is-bad { color: var(--db-high); }
-.db-driver-strip em { font-size: 10.5px; }
+/* ---------- 定时巡检 ---------- */
+.db-sched-row.is-off .db-cell-title { color: var(--db-text-3); }
+.db-sched-live { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: var(--db-radius); background: var(--db-brand-50); color: var(--db-brand-active); font-size: 11px; font-style: normal; }
+.db-sched-error { font-size: 11px; color: var(--db-tone-high); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-sched-next { font-size: 12px; color: var(--db-text-2); }
+.db-sched-next.is-running { color: var(--db-brand); }
+.db-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--db-line-strong);
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.db-switch i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s ease; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+.db-switch.is-on { background: var(--db-brand); }
+.db-switch.is-on i { transform: translateX(14px); }
+.db-switch:disabled { opacity: .45; cursor: not-allowed; }
 
-/* 空状态 / 骨架 */
-.db-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 56px 24px; text-align: center; }
-.db-empty-icon { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; color: var(--db-accent); background: var(--db-accent-soft); border: 1px solid color-mix(in srgb, var(--db-accent) 18%, transparent); }
-.db-empty h3 { font-size: 14px; font-weight: 650; margin-top: 4px; }
-.db-empty p { font-size: 12px; color: var(--db-text3); max-width: 380px; line-height: 1.7; }
-.db-empty-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
-.db-booting { display: flex; align-items: center; justify-content: center; gap: 9px; height: 220px; font-size: 12px; color: var(--db-text3); }
-.db-spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: db-spin .7s linear infinite; display: inline-block; }
-.db-spin-lg { width: 18px; height: 18px; }
-@keyframes db-spin { to { transform: rotate(360deg); } }
+/* ---------- 弹窗 ---------- */
+.db-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, .45);
+  animation: db-fade .18s ease;
+}
+.db-dialog {
+  width: min(560px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--db-surface);
+  border-radius: var(--db-radius);
+  box-shadow: var(--db-shadow-float);
+  overflow: hidden;
+  animation: db-rise .2s ease;
+}
+.db-dialog-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; border-bottom: 1px solid var(--db-split); }
+.db-dialog-head h3 { margin: 0; font-size: 15px; font-weight: 500; color: var(--db-text); }
+.db-report-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.db-report-title span { font-size: 12px; color: var(--db-text-3); }
+.db-dialog-body { padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.db-dialog-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--db-split); background: var(--db-subtle); }
+.db-seg { display: inline-flex; border: 1px solid var(--db-line-strong); border-radius: var(--db-radius); overflow: hidden; }
+.db-seg button { height: 30px; padding: 0 14px; border: 0; border-left: 1px solid var(--db-line-strong); background: var(--db-surface); color: var(--db-text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.db-seg button:first-child { border-left: 0; }
+.db-seg button:hover { color: var(--db-brand); }
+.db-seg button.is-active { background: var(--db-brand); color: #fff; }
+.db-seg-block { display: flex; width: 100%; }
+.db-seg-block button { flex: 1 1 0; }
+.db-weekdays { display: flex; gap: 6px; }
+.db-weekdays button {
+  width: 34px;
+  height: 30px;
+  border: 1px solid var(--db-line-strong);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  color: var(--db-text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.db-weekdays button.is-on { background: var(--db-brand); border-color: var(--db-brand); color: #fff; }
+.db-select { position: relative; display: inline-flex; align-items: center; width: 100%; }
+.db-select select { height: 28px; padding-right: 24px; font-size: 12px; }
+.db-select svg { position: absolute; right: 8px; pointer-events: none; color: var(--db-text-3); }
 
-/* 抽屉 */
-.db-drawer-mask { position: absolute; inset: 0; z-index: 40; background: rgba(9, 14, 24, .28); display: flex; justify-content: flex-end; animation: db-fade .16s ease-out; }
-.db-drawer { width: min(486px, 94vw); height: 100%; background: var(--db-surface); border-left: 1px solid var(--db-border); display: flex; flex-direction: column; box-shadow: -24px 0 60px -40px rgba(0,0,0,.5); animation: db-slide .2s ease-out; }
-.db-drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid var(--db-border); }
-.db-drawer-head > div { min-width: 0; }
-.db-drawer-tags { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--db-text3); margin-bottom: 5px; }
-.db-drawer-head h3 { font-size: 15px; font-weight: 650; line-height: 1.45; }
-.db-drawer-head code { display: inline-block; margin-top: 5px; font-size: 10px; color: var(--db-text3); background: var(--db-surface2); padding: 1px 6px; border-radius: 4px; }
-.db-drawer-head .db-icon-btn { margin-left: auto; }
-.db-drawer-body { flex: 1; overflow-y: auto; padding: 14px 16px 22px; display: flex; flex-direction: column; gap: 16px; }
-.db-drawer-body h4 { font-size: 11px; letter-spacing: .04em; color: var(--db-text3); margin-bottom: 6px; }
-.db-drawer-body p { font-size: 12.5px; line-height: 1.8; color: var(--db-text); }
-.db-evidence { margin: 0; padding: 9px 11px; border-radius: 8px; background: var(--db-surface2); color: var(--db-text2); font-size: 11px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.db-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.db-code-head h4 { margin: 0; }
-.db-sql { margin: 0; padding: 12px; border-radius: 9px; background: color-mix(in srgb, var(--db-text) 94%, #000); color: color-mix(in srgb, var(--db-bg) 88%, #9fe9df); font-size: 11px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
-.db-drawer-foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-top: 1px solid var(--db-border); font-size: 11px; color: var(--db-text3); }
-.db-drawer-foot > div { display: flex; gap: 6px; }
+/* ---------- 进度 / 日志 ---------- */
+.db-dialog-job { width: min(640px, 100%); }
+.db-job-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
+.db-job-mark { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--db-page); color: var(--db-text-2); }
+.db-job-mark.is-ok { background: var(--db-success-bg); color: var(--db-tone-ok); }
+.db-job-mark.is-bad { background: var(--db-danger-bg); color: var(--db-tone-high); }
+.db-job-title { flex: 1 1 auto; min-width: 0; }
+.db-job-title h3 { margin: 0; font-size: 15px; font-weight: 500; }
+.db-job-title p { margin: 2px 0 0; font-size: 12px; color: var(--db-text-3); }
+.db-job-bar { height: 4px; margin: 0 20px; border-radius: 2px; background: var(--db-page); overflow: hidden; }
+.db-job-bar i { display: block; height: 100%; background: var(--db-brand); transition: width .4s ease; }
+.db-job-bar i.is-bad { background: var(--db-danger); }
+.db-job-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 20px 10px; font-size: 11px; color: var(--db-text-3); font-variant-numeric: tabular-nums; }
+.db-job-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0 20px 10px; list-style: none; font-size: 12px; }
+.db-job-steps li { display: inline-flex; align-items: center; gap: 6px; color: var(--db-text-2); }
+.db-job-steps li em { font-style: normal; color: var(--db-text-4); font-variant-numeric: tabular-nums; }
+.db-step-dot { width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--db-page); color: var(--db-text-3); }
+.db-job-steps li.is-done .db-step-dot { background: var(--db-success-bg); color: var(--db-tone-ok); }
+.db-job-steps li.is-failed .db-step-dot { background: var(--db-danger-bg); color: var(--db-tone-high); }
+.db-job-steps li.is-running .db-step-dot i { width: 6px; height: 6px; border-radius: 50%; background: var(--db-brand); animation: db-pulse 1s ease infinite; }
+.db-job-logs { height: 200px; margin: 0 20px; padding: 8px 10px; overflow-y: auto; border: 1px solid var(--db-split); border-radius: var(--db-radius); background: var(--db-subtle); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.8; }
+.db-log { display: flex; gap: 8px; align-items: baseline; color: var(--db-text-2); }
+.db-log time { flex: none; color: var(--db-text-4); }
+.db-log span { min-width: 0; word-break: break-word; }
+.db-log em { font-style: normal; color: var(--db-text-4); }
+.db-log-error span { color: var(--db-tone-high); }
+.db-log-warn span { color: var(--db-tone-medium); }
+.db-job-empty { margin: 0; color: var(--db-text-4); }
+.db-dialog-job .db-dialog-foot { margin-top: 12px; }
+.db-dialog-report { width: min(1040px, 100%); height: min(88%, 100%); }
+.db-report-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.db-report-frame { flex: 1 1 auto; width: 100%; min-height: 320px; border: 0; background: #fff; }
+.db-dialog-template-preview { height: min(92%, 100%); }
+.db-template-preview-body { flex: 1 1 auto; min-height: 0; display: flex; padding: 0; }
+.db-template-preview-body .db-report-frame { min-height: 0; }
+.db-template-preview-error { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 32px; color: var(--db-text-2); text-align: center; }
+.db-template-preview-error svg { color: var(--db-tone-high); }
+.db-template-preview-error p { margin: 0; font-size: 12px; color: var(--db-text-3); max-width: 420px; }
 
-/* 弹窗 */
-.db-mask { position: absolute; inset: 0; z-index: 50; background: rgba(9, 14, 24, .34); display: grid; place-items: center; padding: 22px; animation: db-fade .16s ease-out; }
-.db-dialog { width: min(540px, 96vw); max-height: 92vh; background: var(--db-surface); border: 1px solid var(--db-border); border-radius: 16px; display: flex; flex-direction: column; box-shadow: 0 40px 90px -50px rgba(0,0,0,.6); animation: db-pop .18s ease-out; }
-.db-dialog-wide { width: min(680px, 96vw); }
-.db-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px 12px; border-bottom: 1px solid var(--db-border); }
-.db-dialog-head h3 { font-size: 14px; font-weight: 650; }
-.db-dialog-body { padding: 16px 18px; overflow-y: auto; }
-.db-dialog-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px 15px; border-top: 1px solid var(--db-border); }
-.db-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
-.db-field > span { font-size: 11px; color: var(--db-text3); }
-.db-field input { height: 32px; padding: 0 10px; border: 1px solid var(--db-border); border-radius: 8px; background: var(--db-surface); outline: 0; font-size: 12.5px; }
-.db-field input:focus { border-color: var(--db-accent); box-shadow: 0 0 0 3px var(--db-accent-soft); }
-.db-row { display: flex; gap: 10px; }
-.db-field-grow { flex: 1; min-width: 0; }
-.db-field-port { width: 106px; flex: none; }
-.db-check { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--db-text2); padding-bottom: 12px; }
-.db-check input { width: 14px; height: 14px; accent-color: var(--db-accent); }
-.db-tip { font-size: 10.5px; color: var(--db-text3); line-height: 1.6; margin-top: 6px; }
-.db-rule-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-content: start; }
-.db-rule-group h4 { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; color: var(--db-text2); margin-bottom: 6px; }
-.db-rule-group h4 em { font-size: 10px; color: var(--db-text3); font-weight: 400; }
-.db-rule { display: flex; gap: 7px; align-items: baseline; padding: 5px 0; border-bottom: 1px dashed var(--db-border); font-size: 11.5px; }
-.db-rule code { font-size: 9.5px; color: var(--db-text3); flex: none; }
-.db-rule span { color: var(--db-text2); }
+/* ---------- 风险详情抽屉 ---------- */
+.db-drawer-mask { position: absolute; inset: 0; z-index: 55; display: flex; justify-content: flex-end; background: rgba(0, 0, 0, .35); animation: db-fade .18s ease; }
+.db-drawer {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--db-surface);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, .1);
+  animation: db-slide .22s ease;
+}
+.db-drawer-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--db-split); }
+.db-drawer-head > div:first-child { flex: 1 1 auto; min-width: 0; }
+.db-drawer-tags { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--db-text-3); }
+.db-drawer-head h3 { margin: 6px 0 4px; font-size: 15px; font-weight: 500; line-height: 1.5; }
+.db-drawer-head code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--db-text-4); }
+.db-drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 20px 16px; display: flex; flex-direction: column; gap: 14px; }
+.db-drawer-body section { display: flex; flex-direction: column; gap: 6px; }
+.db-drawer-body h4 { margin: 0; font-size: 12px; font-weight: 500; color: var(--db-text-2); }
+.db-drawer-body p { margin: 0; font-size: 13px; line-height: 1.8; color: var(--db-text); }
+.db-evidence, .db-sql {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--db-split);
+  border-radius: var(--db-radius);
+  background: var(--db-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--db-text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+.db-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.db-drawer-foot { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--db-split); background: var(--db-subtle); font-size: 12px; color: var(--db-text-3); }
+.db-drawer-foot > div { margin-left: auto; display: flex; gap: 8px; }
 
-/* 规则库页面 */
-.db-rules-page { display: flex; flex-direction: column; gap: 12px; }
-.db-rules-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.db-rules-head h3 { font-size: 15px; font-weight: 650; }
-.db-rules-head p { margin-top: 3px; font-size: 11.5px; color: var(--db-text3); line-height: 1.6; }
-.db-rule-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.db-rule-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); }
-.db-rule-stat b { font-size: 17px; font-variant-numeric: tabular-nums; }
-.db-rule-stat span { font-size: 10.5px; color: var(--db-text3); }
-.db-rule-stat.is-custom { border-color: color-mix(in srgb, var(--db-accent) 45%, var(--db-border)); background: color-mix(in srgb, var(--db-accent) 5%, var(--db-surface)); }
-.db-rules-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.db-rules-toolbar .db-seg { flex-wrap: wrap; }
-.db-search-sm { max-width: 240px; margin-left: auto; }
-.db-rule-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); overflow: hidden; }
-.db-rule-table col.c-switch { width: 46px; }
-.db-rule-table col.c-id { width: 132px; }
+/* ---------- 规则库 ---------- */
+.db-rule-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.db-rule-table col.c-switch { width: 86px; }
+.db-rule-table col.c-id { width: 152px; }
 .db-rule-table col.c-dim { width: 84px; }
-.db-rule-table col.c-sev { width: 76px; }
-.db-rule-table col.c-override { width: 124px; }
-.db-rule-table th, .db-rule-table td { padding: 8px 10px; border-bottom: 1px solid var(--db-border); text-align: left; font-size: 11.5px; vertical-align: middle; }
-.db-rule-table thead th { background: var(--db-surface3); color: var(--db-text3); font-size: 10.5px; font-weight: 600; }
-.db-rule-table thead tr + tr th { padding: 0 6px 7px; }
-.db-rule-table tbody tr:last-child td { border-bottom: 0; }
-.db-rule-table tbody tr:hover { background: var(--db-surface3); }
-.db-rule-table tr.is-off { opacity: .58; }
-.db-rule-table tr.is-skip { opacity: .5; }
-.db-rule-table code { font-size: 10px; color: var(--db-text3); }
-.db-rule-name { display: block; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-rule-flags { display: block; margin-top: 2px; font-size: 10px; color: var(--db-text3); }
-.db-rule-flags em + em { margin-left: 6px; }
-.db-rule-flags em { font-style: normal; color: var(--db-accent); }
-.db-rule-filter { width: 100%; height: 24px; padding: 0 6px; border: 1px solid var(--db-border); border-radius: 6px; background: var(--db-surface); color: var(--db-text2); font-size: 10.5px; outline: 0; }
-.db-rule-filter:focus { border-color: var(--db-accent); }
-select.db-rule-filter { padding-right: 2px; cursor: pointer; }
-.db-rule-product > span { margin-right: 5px; font-size: 10.5px; color: var(--db-text3); }
-.db-rule-skip { padding: 1px 5px; border: 1px dashed var(--db-border2); border-radius: 5px; font-style: normal; font-size: 9.5px; color: var(--db-text3); }
-.db-switch { flex: none; width: 34px; height: 19px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--db-text3) 45%, transparent); transition: background .16s; }
-.db-switch i { display: block; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.28); transition: transform .16s; }
-.db-switch.is-on { background: var(--db-accent); }
-.db-switch.is-on i { transform: translateX(15px); }
-.db-select { position: relative; display: inline-flex; align-items: center; flex: none; }
-.db-select select { appearance: none; height: 26px; padding: 0 22px 0 9px; border: 1px solid var(--db-border); border-radius: 7px; background: var(--db-surface); font-size: 11px; color: var(--db-text2); cursor: pointer; }
-.db-select svg { position: absolute; right: 6px; pointer-events: none; color: var(--db-text3); }
-.db-select select:disabled { opacity: .5; cursor: default; }
-.db-tip-inline { display: flex; align-items: center; gap: 5px; margin: -6px 0 12px; padding: 7px 9px; border-radius: 8px; background: var(--db-accent-soft); color: color-mix(in srgb, var(--db-accent) 72%, var(--db-text2)); }
-.db-field select { height: 32px; padding: 0 10px; border: 1px solid var(--db-border); border-radius: 8px; background: var(--db-surface); outline: 0; font-size: 12.5px; color: var(--db-text); }
-.db-field select:focus { border-color: var(--db-accent); box-shadow: 0 0 0 3px var(--db-accent-soft); }
-.db-field input[type=time], .db-field input[type=datetime-local], .db-field input[type=number] { font-variant-numeric: tabular-nums; }
+.db-rule-table col.c-sev { width: 84px; }
+.db-rule-table col.c-override { width: 168px; }
+.db-rule-table th { height: 36px; padding: 0 12px; background: var(--db-subtle); border-bottom: 1px solid var(--db-line); color: var(--db-text-2); font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap; }
+.db-rule-table th + th, .db-rule-table td + td { border-left: 1px solid var(--db-split); }
+.db-rule-table tbody tr:first-child td { border-top: 0; }
+.db-rule-table td { height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--db-split); vertical-align: middle; }
+.db-rule-table tbody tr:hover td { background: var(--db-hover-row); }
+.db-rule-table .db-rule-name { font-size: 13px; font-weight: 400; color: var(--db-text); }
+.db-rule-row.is-off .db-rule-name { color: var(--db-text-3); }
+.db-rule-row.is-skip { opacity: .55; }
+.db-rule-flags { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: 1px; }
+.db-rule-flags em { font-style: normal; font-size: 11px; padding: 0 4px; border-radius: var(--db-radius); background: var(--db-warn-bg); color: var(--db-tone-medium); }
+.db-rule-flags .db-rule-skip { background: var(--db-page); color: var(--db-text-3); }
+.db-rule-filter { width: 100%; height: 26px; padding: 0 6px; font-size: 11px; }
 
-/* 定时巡检 */
-.db-sched-page { display: flex; flex-direction: column; gap: 14px; }
-.db-sched-page .db-rule-stat b { font-size: 15px; }
-.db-sched-page .db-rule-stat b.db-sched-next { font-size: 14px; color: var(--db-accent); }
-.db-sched-row { align-items: flex-start !important; padding: 11px 12px !important; }
-.db-sched-row .db-switch { margin-top: 3px; }
-.db-sched-text { flex: 1; min-width: 0; }
-.db-sched-text > div { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.db-sched-text code { font-size: 10.5px; color: var(--db-accent); background: var(--db-accent-soft); border-radius: 5px; padding: 1px 6px; }
-.db-sched-text code::before { content: '⏱'; margin-right: 4px; font-size: 10px; }
-.db-sched-live { font-size: 10px; color: var(--db-accent); }
-.db-sched-live::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--db-accent); animation: db-pulse 1s infinite; }
-.db-sched-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 11px; color: var(--db-text3); }
-.db-sched-meta em { font-style: normal; }
-.db-sched-meta em::before { content: '·'; margin-right: 6px; color: var(--db-text3); }
-.db-sched-meta .db-type { font-size: 10px; padding: 0 5px; }
-.db-sched-error { margin: 4px 0 0; font-size: 11px; color: var(--db-high); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-sched-next-cell { flex: none; width: 92px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--db-text2); }
-.db-sched-next-cell.is-running { color: var(--db-accent); }
-.db-sched-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-.db-sched-history .db-table td:last-child { text-align: right; }
-.db-weekdays { display: flex; gap: 4px; flex-wrap: wrap; }
-.db-weekdays button { width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--db-border); background: var(--db-surface); font-size: 12px; color: var(--db-text2); }
-.db-weekdays button:hover { border-color: var(--db-border2); }
-.db-weekdays button.is-on { background: var(--db-accent-soft); border-color: color-mix(in srgb, var(--db-accent) 35%, transparent); color: var(--db-accent); font-weight: 600; }
-.db-chip-schedule { color: var(--db-accent); border-color: color-mix(in srgb, var(--db-accent) 30%, transparent); margin-left: 4px; }
-@keyframes db-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
-@media (max-width: 760px) {
-  .db-sched-row { flex-wrap: wrap; }
-  .db-sched-next-cell { width: auto; text-align: left; margin-left: 46px; }
-  .db-sched-actions { margin-left: 46px; }
+/* ---------- 模板 ---------- */
+.db-tpl-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 10px; }
+.db-tpl-preset {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  transition: border-color .15s ease;
 }
+.db-tpl-preset:hover { border-color: var(--db-brand); }
+.db-tpl-preset.is-active { border-color: var(--db-brand); background: var(--db-brand-50); }
+.db-tpl-preset > em { position: absolute; top: -1px; right: 10px; padding: 0 6px; height: 18px; line-height: 18px; border-radius: 0 0 var(--db-radius) var(--db-radius); background: var(--db-brand); color: #fff; font-size: 10px; font-style: normal; }
+.db-tpl-preset-select { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px 6px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.db-tpl-preset-dot { width: 8px; height: 8px; border-radius: 2px; }
+.db-tpl-preset-select b { font-size: 13px; font-weight: 500; color: var(--db-text); }
+.db-tpl-preset-select span { font-size: 11px; color: var(--db-text-3); }
+.db-tpl-preset-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 12px 8px; }
+.db-tpl-preset-actions small { font-size: 11px; color: var(--db-brand-active); }
+.db-tpl-preset-actions > span { font-size: 10px; color: var(--db-text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-tpl-preset-preview { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--db-brand); font: inherit; font-size: 11px; cursor: pointer; }
+.db-tpl-tabs { display: flex; gap: 24px; height: 43px; }
+.db-tpl-tab { position: relative; padding: 0; border: 0; background: none; color: var(--db-text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.db-tpl-tab.is-active { color: var(--db-brand); font-weight: 500; }
+.db-tpl-tab.is-active::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--db-brand); }
+.db-tpl-editor { display: grid; grid-template-columns: minmax(0, 1fr) 260px; min-height: 320px; }
+.db-tpl-area { height: 100%; min-height: 320px; padding: 12px 14px; border: 0; border-right: 1px solid var(--db-split); border-radius: 0; background: var(--db-surface); color: var(--db-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.8; resize: vertical; outline: 0; }
+.db-tpl-vars { padding: 12px 14px; background: var(--db-subtle); display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 520px; }
+.db-tpl-vars b { font-size: 12px; font-weight: 500; color: var(--db-text-2); }
+.db-tpl-vars p { margin: 0; font-size: 11px; line-height: 1.7; color: var(--db-text-4); }
+.db-tpl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.db-tpl-chips button { padding: 2px 6px; border: 1px solid var(--db-line); border-radius: var(--db-radius); background: var(--db-surface); color: var(--db-text-2); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; cursor: pointer; }
+.db-tpl-chips button:hover { border-color: var(--db-brand); color: var(--db-brand); }
+.db-tpl-note { margin-top: 6px !important; }
 
-/* 报告模板 */
-.db-tpl-page { display: flex; flex-direction: column; gap: 12px; }
-.db-tpl-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
-.db-tpl-preset { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); overflow: hidden; transition: border-color .14s, background .14s; }
-.db-tpl-preset:hover { border-color: var(--db-border2); }
-.db-tpl-preset.is-active { border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); background: color-mix(in srgb, var(--db-accent) 6%, var(--db-surface)); }
-.db-tpl-preset-select { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: center; gap: 2px 8px; width: 100%; flex: 1; padding: 10px 12px 6px; text-align: left; }
-.db-tpl-preset-dot { width: 10px; height: 10px; border-radius: 50%; grid-row: span 2; }
-.db-tpl-preset-select > b { font-size: 12px; font-weight: 650; }
-.db-tpl-preset-select > span { font-size: 10px; color: var(--db-text3); }
-.db-tpl-preset > em { position: absolute; top: 6px; right: 8px; font-style: normal; font-size: 9px; color: var(--db-accent); pointer-events: none; }
-.db-tpl-preset-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 27px; padding: 0 8px 7px 30px; }
-.db-tpl-preset-actions > span, .db-tpl-preset-actions > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--db-text3); }
-.db-tpl-preset-actions > small { color: var(--db-accent); }
-.db-tpl-preset-preview { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; padding: 3px 7px; border-radius: 6px; color: var(--db-accent); font-size: 10px; }
-.db-tpl-preset-preview:hover { background: var(--db-accent-soft); }
-.db-tpl-preset-select:focus-visible, .db-tpl-preset-preview:focus-visible { outline: 2px solid var(--db-accent); outline-offset: -2px; }
-.db-tpl-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.db-tpl-tab { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); text-align: left; }
-.db-tpl-tab:hover { border-color: var(--db-border2); }
-.db-tpl-tab.is-active { border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); background: color-mix(in srgb, var(--db-accent) 6%, var(--db-surface)); }
-.db-tpl-tab b { font-size: 12.5px; font-weight: 650; }
-.db-tpl-tab span { font-size: 10.5px; color: var(--db-text3); }
-.db-tpl-tab em { align-self: flex-start; margin-top: 2px; font-style: normal; font-size: 10px; color: var(--db-accent); }
-/* 设置：关于 / 更新历史 */
-.db-settings { display: flex; flex-direction: column; gap: 14px; max-width: 820px; }
-.db-settings-tabs { display: flex; gap: 8px; }
-.db-settings-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1px solid var(--db-border); border-radius: 9px; background: var(--db-surface); font-size: 12.5px; color: var(--db-text2); }
-.db-settings-tab:hover { border-color: var(--db-border2); color: var(--db-text); }
-.db-settings-tab.is-active { border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); background: color-mix(in srgb, var(--db-accent) 7%, var(--db-surface)); color: var(--db-accent); font-weight: 600; }
-.db-about { display: flex; flex-direction: column; gap: 14px; }
-.db-about-hero { display: flex; gap: 16px; align-items: flex-start; padding: 20px; border: 1px solid var(--db-border); border-radius: var(--db-r); background: var(--db-surface); }
-.db-about-logo { flex: none; width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; color: var(--db-accent); background: var(--db-accent-soft); border: 1px solid color-mix(in srgb, var(--db-accent) 18%, transparent); }
-.db-about-hero h2 { font-size: 17px; font-weight: 680; margin-bottom: 6px; }
-.db-about-hero p { font-size: 12.5px; color: var(--db-text2); line-height: 1.75; }
-.db-about-ver { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--db-text3); }
-.db-about-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.db-about-stat { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); }
-.db-about-stat b { font-size: 18px; font-weight: 700; color: var(--db-accent); font-variant-numeric: tabular-nums; }
-.db-about-stat span { font-size: 11px; color: var(--db-text3); }
-.db-about-block { padding: 16px 18px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); }
-.db-about-block h3 { font-size: 13px; font-weight: 650; margin-bottom: 8px; }
-.db-about-block p { font-size: 12.5px; color: var(--db-text2); line-height: 1.75; }
-.db-about-link { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px !important; color: var(--db-accent) !important; }
-.db-about-note { margin-top: 6px; font-size: 11px !important; color: var(--db-text3) !important; }
-.db-about-contact { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 20px; border: 1px solid var(--db-border); border-radius: var(--db-r); background: var(--db-surface); }
-.db-about-contact h3 { font-size: 13px; font-weight: 650; margin-bottom: 6px; }
-.db-about-contact p { font-size: 12.5px; color: var(--db-text2); line-height: 1.7; max-width: 460px; }
-.db-about-qr { flex: none; width: 128px; height: 128px; border-radius: 10px; border: 1px solid var(--db-border); object-fit: contain; background: #fff; }
+/* ---------- 设置 ---------- */
+.db-settings { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 16px; align-items: start; }
+.db-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  background: var(--db-surface);
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+}
+.db-settings-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--db-text-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.db-settings-tab:hover { background: var(--db-hover); color: var(--db-text); }
+.db-settings-tab.is-active { background: var(--db-brand-50); color: var(--db-brand-active); font-weight: 500; }
+.db-settings-ver { margin-top: 8px; padding: 8px 16px 0; border-top: 1px solid var(--db-split); font-size: 11px; color: var(--db-text-4); }
+.db-settings-panel { min-width: 0; }
+.db-about { display: flex; flex-direction: column; gap: 16px; }
+.db-about-hero { display: flex; gap: 16px; align-items: flex-start; padding: 20px; background: var(--db-surface); border: 1px solid var(--db-line); border-radius: var(--db-radius); }
+.db-about-logo { width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: var(--db-radius); background: var(--db-brand-50); color: var(--db-brand); }
+.db-about-hero h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: var(--db-text); }
+.db-about-hero p { margin: 0; font-size: 12px; line-height: 1.8; color: var(--db-text-2); }
+.db-about-ver { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--db-text-3); font-variant-numeric: tabular-nums; }
+.db-about-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.db-about-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; background: var(--db-surface); border: 1px solid var(--db-line); border-radius: var(--db-radius); }
+.db-about-stat b { font-size: 18px; font-weight: 600; color: var(--db-text); font-variant-numeric: tabular-nums; }
+.db-about-stat span { font-size: 11px; color: var(--db-text-3); }
+.db-about-block { padding: 16px 20px; background: var(--db-surface); border: 1px solid var(--db-line); border-radius: var(--db-radius); }
+.db-about-block h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--db-text); }
+.db-about-block p { margin: 0; font-size: 12px; line-height: 1.8; color: var(--db-text-2); }
+.db-about-block .db-about-link { color: var(--db-brand); }
+.db-about-block .db-about-note { color: var(--db-text-3); margin-top: 4px; }
+.db-about-contact { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; background: var(--db-surface); border: 1px solid var(--db-line); border-radius: var(--db-radius); }
+.db-about-contact h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; }
+.db-about-contact p { margin: 0; font-size: 12px; color: var(--db-text-2); max-width: 420px; line-height: 1.8; }
+.db-about-qr { width: 96px; height: 96px; flex: none; padding: 4px; border: 1px solid var(--db-line); border-radius: var(--db-radius); background: #fff; object-fit: contain; }
 .db-change-list { display: flex; flex-direction: column; gap: 12px; }
-.db-change-item { border: 1px solid var(--db-border); border-radius: var(--db-r); background: var(--db-surface); overflow: hidden; }
-.db-change-head { display: flex; align-items: center; gap: 9px; padding: 12px 16px; border-bottom: 1px solid var(--db-border); background: color-mix(in srgb, var(--db-surface2) 60%, transparent); }
-.db-change-ver { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.db-change-date { font-size: 11px; color: var(--db-text3); }
-.db-change-body { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 5px; }
-.db-change-line { font-size: 12.5px; color: var(--db-text2); line-height: 1.7; }
-.db-change-line.is-bullet { position: relative; padding-left: 14px; }
-.db-change-line.is-bullet::before { content: ''; position: absolute; left: 3px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--db-accent) 70%, transparent); }
-.db-tpl-editor { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; align-items: stretch; }
-.db-tpl-area { width: 100%; min-height: 420px; padding: 14px 16px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface); color: var(--db-text); font: 12px/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
-.db-tpl-area:focus { outline: none; border-color: color-mix(in srgb, var(--db-accent) 55%, var(--db-border)); }
-.db-tpl-vars { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--db-border); border-radius: 11px; background: var(--db-surface2); }
-.db-tpl-vars > b { font-size: 11.5px; font-weight: 650; }
-.db-tpl-vars > p { font-size: 10.5px; color: var(--db-text3); line-height: 1.6; }
-.db-tpl-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.db-tpl-chips button { padding: 3px 7px; border: 1px solid var(--db-border); border-radius: 6px; background: var(--db-surface); color: var(--db-text2); font: 10px/1.5 ui-monospace, Menlo, monospace; }
-.db-tpl-chips button:hover { border-color: var(--db-accent); color: var(--db-accent); }
-.db-tpl-note { margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--db-border); }
-.db-tpl-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.db-change-item { background: var(--db-surface); border: 1px solid var(--db-line); border-radius: var(--db-radius); overflow: hidden; }
+.db-change-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--db-split); background: var(--db-subtle); }
+.db-change-ver { font-size: 13px; font-weight: 600; color: var(--db-text); font-variant-numeric: tabular-nums; }
+.db-change-date { font-size: 11px; color: var(--db-text-4); }
+.db-change-body { padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; }
+.db-change-line { margin: 0; font-size: 12px; line-height: 1.8; color: var(--db-text-2); }
+.db-change-line.is-bullet { position: relative; padding-left: 12px; }
+.db-change-line.is-bullet::before { content: ''; position: absolute; left: 2px; top: .8em; width: 4px; height: 4px; border-radius: 50%; background: var(--db-text-4); }
 
-/* HTML 报告预览 */
-.db-dialog-report, .db-dialog-template-preview { width: min(1080px, 96vw); height: min(88vh, 920px); max-height: 92vh; }
-.db-report-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.db-report-title span { font-size: 10.5px; color: var(--db-text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-report-actions { display: flex; align-items: center; gap: 8px; }
-.db-template-preview-body { display: flex; flex: 1; min-height: 0; background: var(--db-surface2); }
-.db-template-preview-body > .db-booting { flex: 1; }
-.db-template-preview-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--db-high); }
-.db-template-preview-error b { font-size: 14px; }
-.db-template-preview-error p { max-width: 520px; color: var(--db-text2); font-size: 12px; }
-.db-template-preview-error .db-btn { margin-top: 6px; }
-.db-report-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
-
-/* 巡检进度 / 日志 */
-.db-dialog-job { width: min(620px, 96vw); max-height: 88vh; }
-.db-job-head { display: flex; align-items: center; gap: 11px; padding: 15px 18px 12px; }
-.db-job-mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; }
-.db-job-mark.is-running { background: var(--db-accent-soft); color: var(--db-accent); }
-.db-job-mark.is-ok { background: color-mix(in srgb, var(--db-ok) 13%, transparent); color: var(--db-ok); }
-.db-job-mark.is-bad { background: color-mix(in srgb, var(--db-high) 13%, transparent); color: var(--db-high); }
-.db-job-title { flex: 1; min-width: 0; }
-.db-job-title h3 { font-size: 14px; font-weight: 650; }
-.db-job-title p { margin-top: 2px; font-size: 11px; color: var(--db-text3); line-height: 1.5; }
-.db-job-bar { height: 7px; margin: 0 18px; border-radius: 999px; background: var(--db-track); overflow: hidden; }
-.db-job-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--db-accent), var(--db-accent-2)); transition: width .32s ease; }
-.db-job-bar i.is-bad { background: var(--db-high); }
-.db-job-meta { display: flex; gap: 14px; padding: 8px 18px 0; font-size: 10.5px; color: var(--db-text3); font-variant-numeric: tabular-nums; }
-.db-job-steps { list-style: none; margin: 10px 18px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow: auto; }
-.db-job-steps li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 11.5px; color: var(--db-text2); }
-.db-job-steps li b { flex: 1; font-weight: 500; min-width: 0; }
-.db-job-steps li em { font-style: normal; font-size: 10px; color: var(--db-text3); font-variant-numeric: tabular-nums; }
-.db-step-dot { flex: none; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--db-surface2); color: var(--db-text3); }
-.db-job-steps li.is-done .db-step-dot { background: color-mix(in srgb, var(--db-ok) 14%, transparent); color: var(--db-ok); }
-.db-job-steps li.is-failed .db-step-dot { background: color-mix(in srgb, var(--db-high) 14%, transparent); color: var(--db-high); }
-.db-job-steps li.is-running { color: var(--db-text); }
-.db-job-steps li.is-running .db-step-dot i { width: 7px; height: 7px; border-radius: 50%; background: var(--db-accent); animation: db-pulse 1s ease-in-out infinite; }
-@keyframes db-pulse { 50% { opacity: .25; transform: scale(.8); } }
-.db-job-logs { display: flex; flex-direction: column; gap: 3px; height: 168px; margin: 12px 18px 0; padding: 9px 11px; overflow: auto; border: 1px solid var(--db-border); border-radius: 10px; background: var(--db-surface2); }
-.db-log { display: flex; gap: 8px; font-size: 10.5px; line-height: 1.5; color: var(--db-text2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.db-log time { flex: none; color: var(--db-text3); }
-.db-log em { font-style: normal; color: var(--db-text3); }
-.db-log-warn { color: var(--db-medium); }
-.db-log-error { color: var(--db-high); }
-.db-log-success { color: var(--db-ok); }
-.db-job-empty { font-size: 10.5px; color: var(--db-text3); }
-.db-run.is-failed { border-color: color-mix(in srgb, var(--db-high) 32%, var(--db-border)); background: color-mix(in srgb, var(--db-high) 4%, var(--db-surface)); }
-.db-run-score.db-run-failed { display: grid; place-items: center; color: var(--db-high); }
-.db-run-logcount { font-style: normal; font-size: 10.5px; color: var(--db-text3); }
-
-/* 菜单 */
-.db-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 240px; max-height: 380px; overflow-y: auto; padding: 5px; background: var(--db-surface); border: 1px solid var(--db-border); border-radius: 11px; box-shadow: 0 24px 50px -30px rgba(0,0,0,.5); animation: db-pop .14s ease-out; }
+/* ---------- 菜单 / 提示 ---------- */
+.db-picker { position: relative; display: flex; align-items: center; min-width: 0; }
+.db-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  max-width: 300px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--db-radius);
+  background: transparent;
+  color: var(--db-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.db-picker-btn:hover { background: var(--db-hover); border-color: var(--db-line); }
+.db-picker-name { font-size: 13px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-picker-btn svg { color: var(--db-text-3); flex: none; }
+.db-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 260px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--db-surface);
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  box-shadow: var(--db-shadow-float);
+}
 .db-menu-source { width: 320px; }
-.db-menu-label { padding: 6px 8px 4px; font-size: 10px; color: var(--db-text3); letter-spacing: .04em; }
-.db-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border-radius: 7px; text-align: left; }
-.db-menu button:hover, .db-menu button.is-on { background: var(--db-surface2); }
-.db-menu button b { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-menu button em { margin-left: auto; font-size: 10px; color: var(--db-text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
-.db-menu-foot { border-top: 1px solid var(--db-border); border-radius: 0 0 7px 7px !important; color: var(--db-text2); font-size: 11.5px; }
-.db-menu-export { left: auto; right: 0; width: 200px; }
-.db-export-pop { position: relative; }
-.db-menu-mask { position: absolute; inset: 0; z-index: 20; }
+.db-menu-label { padding: 8px 10px 4px; font-size: 11px; color: var(--db-text-4); }
+.db-menu button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--db-radius);
+  background: none;
+  color: var(--db-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.db-menu button:hover, .db-menu button.is-on { background: var(--db-brand-50); }
+.db-menu button .db-type { grid-row: span 2; }
+.db-menu button b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-menu button em { font-style: normal; font-size: 11px; color: var(--db-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-menu .db-menu-foot { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--db-split); border-radius: 0 0 var(--db-radius) var(--db-radius); color: var(--db-brand); font-size: 12px; }
+.db-menu-mask { position: absolute; inset: 0; z-index: 30; }
+.db-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 80;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 70%;
+  padding: 8px 14px;
+  border: 1px solid var(--db-line);
+  border-radius: var(--db-radius);
+  background: var(--db-surface);
+  box-shadow: var(--db-shadow-float);
+  font-size: 12px;
+  color: var(--db-text);
+  animation: db-rise .2s ease;
+}
+.db-toast-ok svg { color: var(--db-tone-ok); }
+.db-toast-bad svg { color: var(--db-tone-high); }
 
-/* 提示 */
-.db-toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 9px; font-size: 12px; background: var(--db-surface); border: 1px solid var(--db-border); box-shadow: 0 18px 40px -24px rgba(0,0,0,.55); animation: db-pop .18s ease-out; max-width: min(560px, 92vw); }
-.db-toast-ok { color: var(--db-ok); }
-.db-toast-warn { color: var(--db-medium); }
-.db-toast-bad { color: var(--db-high); }
-
+/* ---------- 动效 / 滚动条 ---------- */
+.db-spin {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid color-mix(in srgb, var(--db-brand) 25%, transparent);
+  border-top-color: var(--db-brand);
+  border-radius: 50%;
+  animation: db-spin .8s linear infinite;
+}
+.db-spin-lg { width: 20px; height: 20px; border-width: 2.5px; }
+@keyframes db-spin { to { transform: rotate(360deg); } }
 @keyframes db-fade { from { opacity: 0; } }
-@keyframes db-slide { from { transform: translateX(18px); opacity: .6; } }
-@keyframes db-pop { from { transform: translateY(4px) scale(.985); opacity: 0; } }
+@keyframes db-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes db-slide { from { transform: translateX(24px); opacity: .6; } }
+@keyframes db-pulse { 50% { opacity: .25; } }
 
-/* 响应式 */
-@media (max-width: 1180px) {
-  .db-hero { grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.2fr); }
-  .db-risk-card { grid-column: 1 / -1; }
-  .db-risk-tiles { grid-template-columns: repeat(4, 1fr); }
-  .db-grid-2 { grid-template-columns: 1fr; }
+/* ---------- 窄屏 ---------- */
+@media (max-width: 1280px) {
+  .db-grid-hero { grid-template-columns: minmax(240px, .9fr) minmax(0, 1.1fr); }
+  .db-risk-card { grid-column: span 2; }
+  .db-filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-filters .db-field-wide { grid-column: span 2; }
+  .db-filters .db-field-full { grid-column: 1 / -1; }
 }
-@media (max-width: 900px) {
-  .db-rail { width: 54px; padding: 12px 8px; }
-  .db-rail-item span, .db-rail-item i { display: none; }
-  .db-rail-item { justify-content: center; padding: 0; }
-  .db-rail-setting { justify-content: center; padding: 0; }
-  .db-rail-setting span, .db-rail-ver { display: none; }
-  .db-rail-foot { padding: 10px 2px 2px; }
-  .db-about-stats { grid-template-columns: repeat(2, 1fr); }
-  .db-about-hero { flex-direction: column; }
-  .db-about-contact { flex-direction: column; align-items: flex-start; }
-  .db-hero { grid-template-columns: 1fr; }
-  .db-metrics { grid-template-columns: repeat(2, 1fr); }
-  .db-hide-sm { display: none; }
+@media (max-width: 1024px) {
+  .db-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .db-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-about-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-settings { grid-template-columns: minmax(0, 1fr); }
+  .db-settings-nav { flex-direction: row; flex-wrap: wrap; padding: 6px; }
+  .db-settings-ver { display: none; }
+  .db-tpl-editor { grid-template-columns: minmax(0, 1fr); }
+  .db-tpl-area { border-right: 0; border-bottom: 1px solid var(--db-split); }
   .db-picker-host { display: none; }
-  .db-rule-body { grid-template-columns: 1fr; }
-  .db-tpl-editor { grid-template-columns: 1fr; }
-  .db-tpl-area { min-height: 320px; }
 }
-@media (max-width: 640px) {
-  .db-head { height: auto; padding: 8px 10px; flex-wrap: wrap; }
-  .db-brand-text span, .db-head-sep { display: none; }
-  .db-main { padding: 12px; }
-  .db-rule-stats { grid-template-columns: repeat(2, 1fr); }
-  .db-tpl-tabs { grid-template-columns: 1fr; }
-  .db-search-sm { max-width: none; width: 100%; margin-left: 0; }
-  .db-head-actions { width: 100%; justify-content: stretch; }
-  .db-head-actions .db-btn { width: 100%; justify-content: center; }
-  .db-search-row .db-search { max-width: none; width: 100%; }
-  .db-search-row .db-muted { margin-left: 0; }
-  .db-rule-row { flex-wrap: wrap; }
-  .db-job-logs { height: 130px; }
-  .db-issue { grid-template-columns: 48px 1fr; }
-  .db-issue-meta, .db-issue > svg { display: none; }
-  .db-run { grid-template-columns: 40px 1fr auto; }
-  .db-run-counts, .db-run > .db-tag { display: none; }
-  .db-dialog-template-preview .db-dialog-foot { flex-wrap: wrap; }
-  .db-dialog-template-preview .db-dialog-foot > .db-tip { width: 100%; }
+@media (max-width: 860px) {
+  .db-rail { width: 64px; }
+  .db-brand { padding: 0; justify-content: center; }
+  .db-brand-text { display: none; }
+  .db-nav-item { padding: 0; justify-content: center; }
+  .db-nav-label, .db-nav-badge, .db-rail-ver { display: none; }
+  .db-body { padding: 12px; }
+  .db-topbar { padding: 0 12px; }
+  .db-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-grid-hero { grid-template-columns: minmax(0, 1fr); }
+  .db-risk-card { grid-column: auto; }
+  .db-filters-grid { grid-template-columns: minmax(0, 1fr); }
+  .db-filters .db-field-wide { grid-column: auto; }
+  .db-filters .db-field-label { width: 56px; }
+  .db-metrics { grid-template-columns: minmax(0, 1fr); }
+  .db-about-stats { grid-template-columns: minmax(0, 1fr); }
+  .db-kv { grid-template-columns: minmax(0, 1fr); }
+  .db-risk-tiles { grid-template-columns: repeat(2, 1fr); }
+  .db-picker-name { max-width: 96px; }
+  .db-about-contact { flex-direction: column; align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .db-root * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  :where(.db-root) * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 `
 

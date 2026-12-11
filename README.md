@@ -2,10 +2,10 @@
 
 DeepSeek Harness 插件版数据库巡检：在 DSH 侧栏点开，连上数据库跑一遍**只读**巡检，几十秒拿到健康评分、五维得分、风险清单和可复制的修复 SQL。报告可导出 Markdown / HTML / Word / PDF，模板能自己改，规则能自己维护，也能按计划自动巡检。
 
-围绕「连库 → 采集 → 规则判定 → 评分 → 报告」这条链路设计：问题对象（风险项 / 等级 / 现象 / 优先级 / 修复 SQL）、五维模型、健康分与等级、向导式新建巡检、历史对比都在里面；界面按 DSH 的宿主主题 token 重写。
+围绕「连库 → 采集 → 规则判定 → 评分 → 报告」这条链路设计：问题对象（风险项 / 等级 / 现象 / 优先级 / 修复 SQL）、五维模型、健康分与等级、向导式新建巡检、历史对比都在里面；界面是「左栏导航 + 面包屑顶栏 + 指标卡 / 查询卡 / 表格」的中后台结构，配色按宿主明暗自动切换。
 
 ```powershell
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.3
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.4
 ```
 
 Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页面即可。
@@ -18,7 +18,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 - **23 种数据库、10 套采集器**：MySQL、MariaDB、TiDB、OceanBase MySQL、GBase 8a、PostgreSQL、KingbaseES、openGauss、HighGo、UXDB、Vastbase、IvorySQL、HaloDB、SQLite、ClickHouse、Redis、Redis Cluster、Oracle、OceanBase Oracle、SQL Server、MongoDB、达梦 DM8、IBM Db2。同协议族共用采集与规则，新增类型只改注册表，不动主流程。
 - **161 条只读规则**：MySQL 系 38、PostgreSQL 系 29、SQLite 7、ClickHouse 14、Redis 20、Oracle 11、SQL Server 11、MongoDB 10、达梦 11、Db2 10。覆盖连接、慢查询、锁与事务、持久化、复制、主键与引擎、容量与碎片、磁盘余量、账号权限、TLS、版本 EOL、副本延迟、缓存脏页、死锁、归档与备份等。
 - **数据库图标全部用内联 SVG**：每种类型一枚「圆角底色 + 数据库圆柱 + 类型缩写」，颜色按产品区分，不依赖外部图片或品牌素材；数据源卡片、下拉菜单、演示列表、规则库共用同一套图标。
-- **问题清单可筛可搜**：按等级分段、按维度 chips、按关键词（标题 / 现象 / 规则编号 / 建议）过滤；右侧抽屉看现象、依据、处理建议、参考 SQL，支持 ← → 翻条与一键复制。
+- **问题清单可筛可搜**：四档统计卡点选、查询卡按等级 / 维度 / 关键词过滤，表格一列一字段并分页；右侧抽屉看现象、依据、处理建议、参考 SQL，支持 ← → 翻条与一键复制。
 - **各列表都能搜**：采集明细按章节 / 指标 / 表名 / 参数值搜，巡检历史按实例名、类型、状态、时间搜，数据源与演示实例按名称、地址、类型搜，定时计划按计划名、数据源、状态搜；匹配数量和空结果都有明确提示。
 - **采集明细**：巡检实际读到的参数、状态、表清单、复制状态、表空间、会话、锁等待、备份记录等按章节折叠展示，证据可追溯。
 - **四种导出格式**：Markdown（贴工单 / 发企业微信）、HTML（单文件、打印友好、无脚本）、Word（.docx，可继续编辑批注）、PDF（直接归档或发客户）。报告含证据与修复 SQL，但不含密码。
@@ -39,7 +39,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 
 ### 问题清单
 
-按等级分段、按维度 chips 筛选、按关键词搜索，标题、现象、规则编号、建议都能搜。
+四张统计卡点选等级，查询卡按关键词 / 等级 / 维度筛，表格分页展示等级、问题、维度、规则号与依据；标题、现象、规则编号、建议都能搜。
 
 ![问题清单](docs/images/findings.png)
 
@@ -99,7 +99,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 
 ### 深色主题
 
-界面跟随 DSH 宿主主题 token，深色下也能保持对比度，配色沿用强调色，不额外引入图标资源。
+按宿主实际背景亮度切换整套明暗 token（不依赖系统偏好），深色下仍保持对比度，也不额外引入图标资源。
 
 ![深色主题](docs/images/overview-dark.png)
 
@@ -125,7 +125,7 @@ Compatible with: dsh 0.2.x（Web GUI）。无需编译源码，装完刷新页�
 
 ```powershell
 # 锁版本（推荐）
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.3
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.4
 
 # 或跟随 main 最新提交
 dsh plugin add github:souvc/dsh-dbcheck#main
@@ -162,7 +162,7 @@ plugin_manager install_bundle target="你克隆下来的目录/dsh-dbcheck"
 再 `add` 一次新 tag 即可，**不用先卸载**（原地替换，profile 里的依赖规格会一起改掉）：
 
 ```powershell
-dsh plugin add github:souvc/dsh-dbcheck#v0.2.3
+dsh plugin add github:souvc/dsh-dbcheck#v0.2.4
 ```
 
 每个版本的改动见 [CHANGELOG.md](CHANGELOG.md) 与 [Tags](https://github.com/souvc/dsh-dbcheck/tags)。装完刷新页面（`Ctrl+R`），不用重启 DSH；想退回旧版就再 `add` 一次旧 tag。

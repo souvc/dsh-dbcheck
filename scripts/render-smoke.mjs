@@ -295,7 +295,7 @@ check(
     filters: { severity: 'all', dim: 'all', q: '' },
     onFilter: () => {},
     onOpen: () => {},
-  })).includes('db-issue'),
+  })).includes('db-table'),
   '问题清单能静态渲染',
 )
 check(
@@ -377,9 +377,10 @@ check(container.querySelectorAll('.db-risk-tile').length === 4, '风险分布四
 console.log('切换视图')
 
 await click(button(container, '问题清单'))
-check(container.querySelectorAll('.db-issue').length === demoResult.findings.length, `问题清单 ${demoResult.findings.length} 条`)
+check(container.querySelectorAll('.db-findings-table tbody tr').length === 10, '问题清单首屏 10 条')
+check(container.textContent.includes(`共 ${demoResult.findings.length} 项`), `问题清单显示总数 ${demoResult.findings.length}`)
 
-const firstIssue = container.querySelector('.db-issue')
+const firstIssue = container.querySelector('.db-findings-table tbody tr')
 
 await click(firstIssue)
 check(Boolean(container.querySelector('.db-drawer')), '点开风险详情抽屉')
@@ -398,11 +399,11 @@ await type(factSearch, '版本')
 check(container.querySelectorAll('.db-chapter').length > 0 && container.querySelectorAll('.db-chapter').length < demoResult.sections.length, '采集明细搜索能按章节/字段过滤')
 
 await click(button(container, '巡检历史'))
-check(container.querySelectorAll('.db-run').length === 2, '历史列表渲染 2 条')
+check(container.querySelectorAll('.db-history-table tbody tr').length === 2, '历史列表渲染 2 条')
 check(Boolean(container.querySelector('.db-chip-schedule')), '定时巡检记录带「定时」标记')
 
 await click(button(container, '数据源'))
-check(container.querySelectorAll('.db-demo').length === DEMO_SOURCES.length, `${DEMO_SOURCES.length} 个演示实例`)
+check(container.querySelectorAll('.db-demo').length === Math.min(10, DEMO_SOURCES.length), `${DEMO_SOURCES.length} 个演示实例（首屏折叠）`)
 check(Boolean(button(container, '新增数据源')), '有新增数据源入口')
 
 await click(button(container, '新增数据源'))
@@ -421,7 +422,7 @@ const historySearch = container.querySelector('input[placeholder="搜实例名�
 
 check(Boolean(historySearch), '巡检历史有搜索框')
 await type(historySearch, '定时')
-check(container.querySelectorAll('.db-run').length === 1, '历史搜索能按关键词过滤记录')
+check(container.querySelectorAll('.db-history-table tbody tr').length === 1, '历史搜索能按关键词过滤记录')
 
 await click(button(container, '定时巡检'))
 const scheduleSearch = container.querySelector('input[placeholder="搜计划名、数据源、状态"]')
@@ -441,7 +442,7 @@ check(Boolean(container.querySelector('.db-rule-table thead tr + tr')), '筛选�
 
 await type(container.querySelector('input[placeholder="编号"]'), 'NOT-EXIST')
 check(container.querySelectorAll('.db-rule-row').length === 0, '列筛选按编号过滤规则')
-await click(button(container, '清空筛选'))
+await click(button(container, '重置'))
 check(container.querySelectorAll('.db-rule-row').length === 1, '清空筛选后恢复全部规则')
 
 await click(container.querySelector('.db-switch'))

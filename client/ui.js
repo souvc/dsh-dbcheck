@@ -870,7 +870,7 @@
 
     /**
      * 总览页
-     * @param {{result: object, runs: Array<object>, onOpenFinding: Function, onNav: Function, onExport: Function, onCopy: Function}} props 参数
+     * @param {{result: object, runs: Array<object>, onOpenFinding: Function, onNav: Function, onExport: Function, onCopy: Function, onRun: Function, busy: boolean}} props 参数
      * @returns {object} 组件
      */
     function Overview(props) {
@@ -923,7 +923,19 @@
           { className: 'db-grid-hero' },
           h(
             Card,
-            { title: '健康评分', sub: '按五维加权合成', className: 'db-score-card' },
+            { title: '健康评分', sub: '按五维加权合成', className: 'db-score-card',
+              extra: h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'db-btn',
+                  title: '对当前数据源再跑一次只读巡检',
+                  onClick: () => props.onRun(),
+                  disabled: props.busy,
+                },
+                props.busy ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'play', size: 12 }),
+                props.busy ? '巡检中' : '开始巡检',
+              ) },
             h(
               'div',
               { className: 'db-score-name', title: result.name },
@@ -3340,7 +3352,6 @@
       const [scheduleEditing, setScheduleEditing] = useState(null)
       const [scheduleDialog, setScheduleDialog] = useState(false)
       const [, setClock] = useState(Date.now())
-      const [menu, setMenu] = useState(null)
       const [testing, setTesting] = useState('')
       const [testResults, setTestResults] = useState({})
       const [expanded, setExpanded] = useState({})
@@ -3812,49 +3823,6 @@
         return () => window.clearInterval(timer)
       }, [view, scheduleRunning, loadSchedules])
 
-      /**
-       * 切换数据源：优先展示它最近一次结果
-       * @param {string} id ID
-       */
-      const choose = useCallback(async (id) => {
-        setActiveId(id)
-        setMenu(null)
-        setDetail(null)
-
-        try {
-          window.localStorage.setItem(ACTIVE_KEY, id)
-        } catch {
-          // ignore
-        }
-
-        if (meta?.demos?.some((demo) => demo.id === id)) {
-          run(id, true)
-          return
-        }
-
-        const latest = runs.find((item) => item.sourceId === id)
-
-        if (!latest) {
-          setResult(null)
-          setView('overview')
-          return
-        }
-
-        setBusy(true)
-
-        try {
-          const body = await api(`api/runs/${latest.id}`)
-
-          setResult(body.result)
-          setView('overview')
-          setExpanded({ basic: true, params: true })
-        } catch (cause) {
-          showToast(cause.message, 'bad')
-        } finally {
-          setBusy(false)
-        }
-      }, [meta, runs, run, showToast])
-
       const activeSource = useMemo(() => {
         if (!activeId) return null
 
@@ -3872,8 +3840,6 @@
        */
       const exportAs = useCallback(async (kind) => {
         if (!result) return
-
-        setMenu(null)
 
         const stamp = new Date(result.finishedAt || Date.now())
         const date = `${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, '0')}${String(stamp.getDate()).padStart(2, '0')}`
@@ -4149,69 +4115,6 @@
               h('i', { className: 'db-crumb-sep' }, '/'),
               h('span', { className: 'db-crumb-current' }, viewLabel),
             ),
-            h(
-              'div',
-              { className: 'db-topbar-actions' },
-              h(
-                'div',
-                { className: 'db-picker' },
-                h(
-                  'button',
-                  { type: 'button', className: 'db-picker-btn', onClick: () => setMenu(menu === 'source' ? null : 'source') },
-                  activeSource
-                    ? h('span', { className: `db-type db-type-${TYPE_TONE[activeSource.type] ?? 'mysql'}` }, typeIcon(activeSource.type), TYPE_LABEL[activeSource.type] ?? activeSource.type)
-                    : h('span', { className: 'db-type db-type-none' }, '未选择'),
-                  h('span', { className: 'db-picker-name' }, activeSource ? activeSource.name : '选择数据源'),
-                  h(Icon, { name: 'down', size: 12 }),
-                ),
-                menu === 'source'
-                  ? h(
-                    'div',
-                    { className: 'db-menu db-menu-source' },
-                    sources.length ? h('div', { className: 'db-menu-label' }, '已配置') : null,
-                    sources.map((source) => h(
-                      'button',
-                      {
-                        type: 'button',
-                        key: source.id,
-                        className: source.id === activeId ? 'is-on' : '',
-                        onClick: () => choose(source.id),
-                      },
-                      h('span', { className: `db-type db-type-${TYPE_TONE[source.type] ?? 'mysql'}` }, typeIcon(source.type), TYPE_LABEL[source.type] ?? source.type),
-                      h('b', null, source.name),
-                      h('em', null, source.type === 'sqlite' ? source.database || source.file : `${source.host}${source.port ? `:${source.port}` : ''}`),
-                    )),
-                    h('div', { className: 'db-menu-label' }, '演示实例'),
-                    (meta?.demos ?? []).map((demo) => h(
-                      'button',
-                      { type: 'button', key: demo.id, onClick: () => choose(demo.id) },
-                      h('span', { className: `db-type db-type-${TYPE_TONE[demo.type] ?? 'mysql'}` }, typeIcon(demo.type), TYPE_LABEL[demo.type] ?? demo.type),
-                      h('b', null, demo.name),
-                    )),
-                    h('button', { type: 'button', className: 'db-menu-foot', onClick: () => { setMenu(null); setView('sources') } }, h(Icon, { name: 'sliders', size: 13 }), '管理数据源'),
-                  )
-                  : null,
-              ),
-              h('span', { className: 'db-vdiv' }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'db-btn db-btn-primary',
-                  onClick: () => {
-                    if (busy && job) {
-                      setJob({ ...job })
-                      return
-                    }
-
-                    run()
-                  },
-                  disabled: !activeId || (busy && !job),
-                },
-                busy ? h('span', { className: 'db-spin' }) : h(Icon, { name: 'play', size: 13 }),
-                busy ? '巡检中' : '开始巡检',
-              ),
-            ),
           ),
 
           h(
@@ -4245,6 +4148,8 @@
                         if (patch) setFilters((current) => ({ ...current, ...patch }))
                       },
                       onExport: exportAs,
+                      onRun: () => run(),
+                      busy,
                       onCopy: async (value) => showToast((await copyText(value)) ? '已复制' : '复制失败', 'ok'),
                     })
                     : h(
@@ -4441,8 +4346,6 @@
         toast
           ? h('div', { className: `db-toast db-toast-${toast.tone}` }, toast.tone === 'bad' ? h(Icon, { name: 'alert', size: 14 }) : h(Icon, { name: 'check', size: 14 }), toast.message)
           : null,
-
-        menu ? h('div', { className: 'db-menu-mask', onClick: () => setMenu(null) }) : null,
       )
     }
 
@@ -4670,8 +4573,6 @@
 .db-crumb-link:hover { color: var(--db-brand); }
 .db-crumb-sep { color: var(--db-text-4); font-style: normal; }
 .db-crumb-current { color: var(--db-text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-.db-vdiv { width: 1px; height: 18px; background: var(--db-line); }
 .db-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 24px 24px; }
 .db-body::-webkit-scrollbar { width: 8px; height: 8px; }
 .db-body::-webkit-scrollbar-thumb { background: var(--db-line-strong); border-radius: 4px; }
@@ -5492,64 +5393,7 @@
 .db-change-line.is-bullet { position: relative; padding-left: 12px; }
 .db-change-line.is-bullet::before { content: ''; position: absolute; left: 2px; top: .8em; width: 4px; height: 4px; border-radius: 50%; background: var(--db-text-4); }
 
-/* ---------- 菜单 / 提示 ---------- */
-.db-picker { position: relative; display: flex; align-items: center; min-width: 0; }
-.db-picker-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  max-width: 300px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--db-radius);
-  background: transparent;
-  color: var(--db-text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.db-picker-btn:hover { background: var(--db-hover); border-color: var(--db-line); }
-.db-picker-name { font-size: 13px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-picker-btn svg { color: var(--db-text-3); flex: none; }
-.db-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 40;
-  min-width: 260px;
-  max-height: 380px;
-  overflow-y: auto;
-  padding: 4px;
-  background: var(--db-surface);
-  border: 1px solid var(--db-line);
-  border-radius: var(--db-radius);
-  box-shadow: var(--db-shadow-float);
-}
-.db-menu-source { width: 320px; }
-.db-menu-label { padding: 8px 10px 4px; font-size: 11px; color: var(--db-text-4); }
-.db-menu button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 4px 8px;
-  width: 100%;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--db-radius);
-  background: none;
-  color: var(--db-text);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.db-menu button:hover, .db-menu button.is-on { background: var(--db-brand-50); }
-.db-menu button .db-type { grid-row: span 2; }
-.db-menu button b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-menu button em { font-style: normal; font-size: 11px; color: var(--db-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-menu .db-menu-foot { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--db-split); border-radius: 0 0 var(--db-radius) var(--db-radius); color: var(--db-brand); font-size: 12px; }
-.db-menu-mask { position: absolute; inset: 0; z-index: 30; }
+/* ---------- 提示 ---------- */
 .db-toast {
   position: absolute;
   left: 50%;
@@ -5606,7 +5450,6 @@
   .db-settings-ver { display: none; }
   .db-tpl-editor { grid-template-columns: minmax(0, 1fr); }
   .db-tpl-area { border-right: 0; border-bottom: 1px solid var(--db-split); }
-  .db-picker-host { display: none; }
 }
 @media (max-width: 860px) {
   .db-rail { width: 64px; }
@@ -5626,7 +5469,6 @@
   .db-about-stats { grid-template-columns: minmax(0, 1fr); }
   .db-kv { grid-template-columns: minmax(0, 1fr); }
   .db-risk-tiles { grid-template-columns: repeat(2, 1fr); }
-  .db-picker-name { max-width: 96px; }
   .db-about-contact { flex-direction: column; align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
